@@ -1,0 +1,6 @@
+{
+  "name": "NusaQuest TKA",
+  "description": "Portal pembelajaran interaktif dan game platformer ujian Tes Kemampuan Akademik (TKA) HOTS bertema ekspedisi petualangan.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
