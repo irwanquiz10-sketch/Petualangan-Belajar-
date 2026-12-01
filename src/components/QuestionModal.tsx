@@ -126,7 +126,7 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
       aria-modal="true"
       aria-labelledby="question-modal-title"
     >
-      <div className="bg-[#FDF6E3] border-2 border-[#F59E0B] rounded-2xl max-w-3xl w-full max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
+      <div className="bg-[#FDF6E3] border-2 border-[#F59E0B] rounded-2xl max-w-3xl w-full max-h-[94dvh] flex flex-col shadow-2xl overflow-hidden">
         {/* Header */}
         <div className="px-5 py-3.5 bg-[#1B4332] text-[#FDF6E3] flex flex-wrap items-center justify-between gap-3 shrink-0">
           <div className="min-w-0">
@@ -186,8 +186,8 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
           <p className="text-base font-semibold text-[#1B4332] leading-relaxed">{question.question}</p>
 
           {isMultiBs && question.bsStatements ? (
-            <div className="bg-white rounded-xl border border-[#1B4332]/15 overflow-hidden">
-              <table className="w-full text-left border-collapse">
+            <div className="bg-white rounded-xl border border-[#1B4332]/15 overflow-x-auto">
+              <table className="w-full min-w-[460px] text-left border-collapse">
                 <thead>
                   <tr className="bg-[#1B4332]/5 border-b border-[#1B4332]/15 text-xs font-bold text-[#1B4332]">
                     <th className="py-2.5 px-3 w-10 text-center">No</th>
@@ -248,7 +248,7 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
                                   type="button"
                                   disabled={locked}
                                   onClick={() => handleSelectBsRow(rowIdx, boolVal)}
-                                  className={`px-3 py-1.5 rounded-lg border text-xs font-bold transition-colors ${btnCls}`}
+                                  className={`min-h-[40px] px-3.5 py-2 rounded-lg border text-xs font-bold transition-colors touch-manipulation ${btnCls}`}
                                 >
                                   {boolVal ? 'Benar' : 'Salah'}
                                 </button>
@@ -288,7 +288,7 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
                     type="button"
                     disabled={locked}
                     onClick={() => handleSelect(idx)}
-                    className={`w-full text-left px-4 py-3 rounded-xl border transition-all flex items-start gap-3 ${optionStyle}`}
+                    className={`w-full min-h-[48px] text-left px-3.5 sm:px-4 py-3 rounded-xl border transition-all flex items-start gap-3 touch-manipulation ${optionStyle}`}
                   >
                     <span
                       className={`w-7 h-7 rounded-lg text-xs font-bold flex items-center justify-center shrink-0 mt-0.5 border ${
@@ -359,7 +359,7 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
               type="button"
               disabled={!canLock}
               onClick={handleLockAnswer}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] disabled:bg-gray-200 disabled:text-gray-400 text-[#1B4332] font-bold text-sm transition-colors whitespace-nowrap"
+              className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] disabled:bg-gray-200 disabled:text-gray-400 text-[#1B4332] font-bold text-sm transition-colors whitespace-nowrap touch-manipulation"
             >
               <Lock className="w-4 h-4" />
               Kunci Jawaban
@@ -368,7 +368,7 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
             <button
               type="button"
               onClick={previewMode && onClosePreview ? onClosePreview : handleContinue}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#1B4332] hover:bg-[#143326] text-[#FDF6E3] font-bold text-sm transition-colors whitespace-nowrap"
+              className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#1B4332] hover:bg-[#143326] text-[#FDF6E3] font-bold text-sm transition-colors whitespace-nowrap touch-manipulation"
             >
               {previewMode ? 'Tutup Pratinjau' : 'Lanjut Petualangan'}
               <ArrowRight className="w-4 h-4" />

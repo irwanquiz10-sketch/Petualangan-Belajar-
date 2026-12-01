@@ -15,16 +15,40 @@ import {
   Target,
   X,
 } from 'lucide-react';
+import { onAuthStateChanged } from 'firebase/auth';
 import { AdminDashboard } from './components/AdminDashboard';
 import { AdminLoginModal } from './components/AdminLoginModal';
 import { ExamGateModal } from './components/ExamGateModal';
-import { Hero3DShowcase } from './components/Hero3DShowcase';
+import { Hero2DShowcase } from './components/Hero2DShowcase';
 import { GlossaryModal } from './components/GlossaryModal';
 import { MaterialViewerModal } from './components/MaterialViewerModal';
 import { PlatformerGame } from './components/PlatformerGame';
 import { ResultScreen } from './components/ResultScreen';
 import { StudentRegistrationModal } from './components/StudentRegistrationModal';
 import { ToastContainer } from './components/ToastContainer';
+import { auth, testConnection } from './firebase';
+import {
+  clearResultsInCloud,
+  ensureInitialCloudSeed,
+  incrementDistCounterInCloud,
+  saveExamSettingsToCloud,
+  saveWebhookUrlToCloud,
+  signInWithGoogleAdmin,
+  signOutCloudAdmin,
+  submitStudentResultToCloud,
+  subscribeAdminSettings,
+  subscribeDistCounter,
+  subscribeExamSettings,
+  subscribeMaterials,
+  subscribePackages,
+  subscribeResults,
+  subscribeTeachers,
+  syncMaterialsToCloud,
+  syncPackagesToCloud,
+  syncResultsToCloud,
+  syncTeachersToCloud,
+  verifyGoogleAdminUser,
+} from './utils/cloudSync';
 import {
   AdminSession,
   ExamPackage,
@@ -69,6 +93,8 @@ export default function App() {
 
   const [viewMode, setViewMode] = useState<ViewMode>('landing');
   const [adminSession, setAdminSession] = useState<AdminSession | null>(null);
+  const [cloudAdminSession, setCloudAdminSession] = useState<AdminSession | null>(null);
+  const [cloudInitialized, setCloudInitialized] = useState<boolean>(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   // Modals
@@ -109,42 +135,180 @@ export default function App() {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
+  // Test Firestore connection & monitor Google Admin auth state
+  useEffect(() => {
+    void testConnection();
+    const unsubAuth = onAuthStateChanged(auth, async (user) => {
+      if (!user) {
+        setCloudAdminSession(null);
+        return;
+      }
+      const verified = await verifyGoogleAdminUser(user);
+      if (verified.ok) {
+        const sessionObj: AdminSession = {
+          role: verified.role,
+          username: verified.username,
+          fullName: verified.fullName,
+          email: verified.email,
+          isCloudSynced: true,
+        };
+        setCloudAdminSession(sessionObj);
+        setAdminSession((prev) => (prev ? sessionObj : prev));
+
+        await ensureInitialCloudSeed(verified.role === 'superadmin', {
+          packages: loadPackages(),
+          materials: loadMaterials(),
+          settings: loadExamSettings(),
+          results: loadResults(),
+          teachers: loadTeachers(),
+          webhookUrl: loadWebhookUrl(),
+          distCounter: getDistributionCounter(),
+        });
+        setCloudInitialized(true);
+      } else {
+        setCloudAdminSession(null);
+      }
+    });
+
+    return () => unsubAuth();
+  }, []);
+
+  // Real-time Public Firestore Sync (Settings, Packages, Materials, DistCounter)
+  useEffect(() => {
+    const isCloudAdmin = Boolean(cloudAdminSession);
+    const unsubSettings = subscribeExamSettings((cloudSettings) => {
+      if (cloudSettings) {
+        setCloudInitialized(true);
+        setSettings(cloudSettings);
+        saveExamSettings(cloudSettings);
+      }
+    });
+    const unsubCounter = subscribeDistCounter((counter) => {
+      setDistCounter(counter);
+    });
+    const unsubPackages = subscribePackages(isCloudAdmin, (cloudPkgs, isEmpty) => {
+      if (!isEmpty || cloudInitialized) {
+        setPackages(cloudPkgs);
+        savePackages(cloudPkgs);
+      }
+    });
+    const unsubMaterials = subscribeMaterials(isCloudAdmin, (cloudMats, isEmpty) => {
+      if (!isEmpty || cloudInitialized) {
+        setMaterials(cloudMats);
+        saveMaterials(cloudMats);
+      }
+    });
+
+    return () => {
+      unsubSettings();
+      unsubCounter();
+      unsubPackages();
+      unsubMaterials();
+    };
+  }, [cloudAdminSession, cloudInitialized]);
+
+  // Real-time Admin Firestore Sync (Results, Webhook, Teachers)
+  useEffect(() => {
+    if (!cloudAdminSession) return;
+    const unsubResults = subscribeResults((cloudResults) => {
+      setResults(cloudResults);
+      saveResults(cloudResults);
+    });
+    const unsubAdminSet = subscribeAdminSettings((cloudWebhook) => {
+      setWebhookUrl(cloudWebhook);
+      saveWebhookUrl(cloudWebhook);
+    });
+    const unsubTeachers =
+      cloudAdminSession.role === 'superadmin'
+        ? subscribeTeachers((cloudTeachers) => {
+            setTeachers(cloudTeachers);
+            saveTeachers(cloudTeachers);
+          })
+        : () => {};
+
+    return () => {
+      unsubResults();
+      unsubAdminSet();
+      unsubTeachers();
+    };
+  }, [cloudAdminSession]);
+
   const activePackages = useMemo(() => packages.filter((p) => p.active && p.questions.length > 0), [packages]);
   const gateOpenNow = useMemo(() => isWithinSchedule(settings, now), [settings, now]);
 
   const handleUpdateSettings = (next: ExamSettings) => {
     setSettings(next);
     saveExamSettings(next);
+    if (cloudAdminSession) {
+      void saveExamSettingsToCloud(next).catch(() => {
+        notify('error', 'Gagal Sinkron Cloud', 'Pengaturan gagal disimpan ke database cloud.');
+      });
+    }
   };
 
   const handleUpdatePackages = (next: ExamPackage[]) => {
+    const prev = packages;
     setPackages(next);
     savePackages(next);
+    if (cloudAdminSession) {
+      void syncPackagesToCloud(prev, next).catch(() => {
+        notify('error', 'Gagal Sinkron Cloud', 'Perubahan paket soal gagal disinkronkan ke cloud.');
+      });
+    }
   };
 
   const handleUpdateMaterials = (next: StudyMaterial[]) => {
+    const prev = materials;
     setMaterials(next);
     saveMaterials(next);
+    if (cloudAdminSession) {
+      void syncMaterialsToCloud(prev, next).catch(() => {
+        notify('error', 'Gagal Sinkron Cloud', 'Perubahan materi & kisi-kisi gagal disinkronkan.');
+      });
+    }
   };
 
   const handleUpdateTeachers = (next: TeacherAccount[]) => {
+    const prev = teachers;
     setTeachers(next);
     saveTeachers(next);
+    if (cloudAdminSession?.role === 'superadmin') {
+      void syncTeachersToCloud(prev, next).catch(() => {
+        notify('error', 'Gagal Sinkron Cloud', 'Perubahan akun guru gagal disinkronkan.');
+      });
+    }
   };
 
   const handleUpdateWebhookUrl = (url: string) => {
     setWebhookUrl(url);
     saveWebhookUrl(url);
+    if (cloudAdminSession) {
+      void saveWebhookUrlToCloud(url).catch(() => {
+        notify('error', 'Gagal Sinkron Cloud', 'URL webhook gagal disimpan ke cloud.');
+      });
+    }
   };
 
   const handleUpdateResults = (next: StudentResult[]) => {
+    const prev = results;
     setResults(next);
     saveResults(next);
+    if (cloudAdminSession) {
+      void syncResultsToCloud(prev, next).catch(() => {
+        notify('error', 'Gagal Sinkron Cloud', 'Pembaruan rekap siswa gagal disinkronkan.');
+      });
+    }
   };
 
   const handleClearResults = () => {
+    const prev = results;
     setResults([]);
     saveResults([]);
+    if (cloudAdminSession) {
+      void clearResultsInCloud(prev).catch(() => {
+        notify('error', 'Gagal Sinkron Cloud', 'Penghapusan seluruh rekap gagal disinkronkan.');
+      });
+    }
   };
 
   const openMaterialViewer = (materialId?: string, mode: 'interactive' | 'original' = 'interactive') => {
@@ -156,6 +320,7 @@ export default function App() {
   const handleStartGame = (identity: StudentIdentity, assignedPkg: ExamPackage) => {
     const nextCounter = incrementDistributionCounter();
     setDistCounter(nextCounter);
+    void incrementDistCounterInCloud();
     setActiveStudent(identity);
     setActivePackage(assignedPkg);
     setRegOpen(false);
@@ -170,6 +335,15 @@ export default function App() {
     saveResults(updated);
     setLatestResult(result);
     setViewMode('result');
+
+    // Sync student exam result to shared Firestore database (Draft & Deployed stay synced)
+    void submitStudentResultToCloud(result).catch(() => {
+      notify(
+        'warning',
+        'Tersimpan Lokal',
+        'Nilai disimpan secara lokal, tetapi sinkronisasi ke database cloud terkendala jaringan.'
+      );
+    });
 
     // Optional Google Sheets Webhook sync
     if (webhookUrl && isSafeWebhookUrl(webhookUrl)) {
@@ -196,8 +370,29 @@ export default function App() {
     }
   };
 
+  const handleConnectCloudSync = async () => {
+    const res = await signInWithGoogleAdmin();
+    if (res.ok) {
+      const sessionObj: AdminSession = {
+        role: res.role,
+        username: res.username,
+        fullName: res.fullName,
+        email: res.email,
+        isCloudSynced: true,
+      };
+      setCloudAdminSession(sessionObj);
+      setAdminSession(sessionObj);
+      notify('success', 'Cloud Sync Terhubung', `Masuk sebagai ${res.email || res.fullName}.`);
+    } else {
+      notify('error', 'Gagal Menghubungkan Cloud', res.message);
+    }
+  };
+
   const handleAdminButtonClick = () => {
     if (adminSession) {
+      setViewMode('admin');
+    } else if (cloudAdminSession) {
+      setAdminSession(cloudAdminSession);
       setViewMode('admin');
     } else {
       setAdminLoginOpen(true);
@@ -245,7 +440,10 @@ export default function App() {
           onUpdateTeachers={handleUpdateTeachers}
           onUpdateWebhookUrl={handleUpdateWebhookUrl}
           onPreviewMaterial={(matId) => openMaterialViewer(matId, 'interactive')}
+          onConnectCloudSync={handleConnectCloudSync}
           onLogout={() => {
+            void signOutCloudAdmin();
+            setCloudAdminSession(null);
             setAdminSession(null);
             setViewMode('landing');
             notify('info', 'Sesi Ditutup', 'Anda telah keluar dari Dashboard Guru / Admin.');
@@ -360,7 +558,7 @@ export default function App() {
                     Jelajahi Rimba Pengetahuan, Taklukkan Kotak Prasasti TKA
                   </h1>
                   <p className="text-base sm:text-lg text-[#1B4332]/85 leading-relaxed max-w-2xl">
-                    Gabungkan petualangan game platformer 3D melintasi rimba Nusantara menghadapi monster T-Rex, Raptor, dan penjaga kuno dengan evaluasi Tes Kemampuan Akademik berbasis stimulus HOTS multi-paket yang anti-contek.
+                    Gabungkan petualangan game platformer 2D yang ringan melintasi rimba Nusantara menghadapi monster T-Rex, Raptor, dan penjaga kuno dengan evaluasi Tes Kemampuan Akademik berbasis stimulus HOTS multi-paket yang anti-contek.
                   </p>
 
                   <div className="flex flex-wrap items-center gap-3.5 pt-1">
@@ -408,7 +606,7 @@ export default function App() {
                 </div>
 
                 <div className="lg:col-span-5 flex items-center justify-center">
-                  <Hero3DShowcase />
+                  <Hero2DShowcase />
                 </div>
               </div>
             </section>
@@ -466,9 +664,9 @@ export default function App() {
                     className="text-left bg-white p-6 rounded-2xl border border-[#1B4332]/15 hover:border-[#1B4332] transition-all"
                   >
                     <Play className="w-6 h-6 text-[#F59E0B] mb-3" />
-                    <h3 className="font-display text-lg font-bold mb-1">Simulasi TKA 3D</h3>
+                    <h3 className="font-display text-lg font-bold mb-1">Simulasi TKA 2D</h3>
                     <p className="text-sm text-[#1B4332]/75 leading-relaxed">
-                      Mulai ekspedisi platformer 3D melawan T-Rex &amp; monster rimba dengan distribusi paket anti-contek.
+                      Mulai ekspedisi platformer 2D melawan T-Rex &amp; monster rimba dengan distribusi paket anti-contek.
                     </p>
                   </button>
 
@@ -642,7 +840,7 @@ export default function App() {
                 <Award className="w-4 h-4 text-[#D97706]" />
                 NusaQuest TKA — Portal Pembelajaran & Game Ujian HOTS (C4–C6)
               </span>
-              <span>Penyimpanan Lokal Persisten · KKM {settings.kkm}</span>
+              <span>Database Cloud Tersinkronisasi · KKM {settings.kkm}</span>
             </div>
           </footer>
         </div>
@@ -696,10 +894,12 @@ export default function App() {
         onClose={() => setAdminLoginOpen(false)}
         teachers={teachers}
         onLoginSuccess={(sess) => {
-          setAdminSession(sess);
+          const finalSession: AdminSession =
+            !sess.isCloudSynced && cloudAdminSession ? cloudAdminSession : sess;
+          setAdminSession(finalSession);
           setAdminLoginOpen(false);
           setViewMode('admin');
-          notify('success', 'Berhasil Masuk', `Selamat datang, ${sess.fullName}.`);
+          notify('success', 'Berhasil Masuk', `Selamat datang, ${finalSession.fullName}.`);
         }}
       />
     </>

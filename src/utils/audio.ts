@@ -1,57 +1,191 @@
 import * as Tone from 'tone';
 
-const LEAD_MELODY: (string | null)[] = [
-  // Phrase A (bars 1-4)
-  'C5', 'E5', 'G5', null, 'E5', 'G5', 'A5', null,
-  'G5', null, 'E5', 'C5', 'D5', 'E5', 'D5', null,
-  'F5', 'A5', 'C6', null, 'A5', 'G5', 'F5', null,
-  'E5', 'G5', 'E5', 'C5', 'D5', null, 'G4', null,
-  // Phrase A' (bars 5-8)
-  'C5', 'E5', 'G5', 'C6', 'B5', 'A5', 'G5', null,
-  'F5', 'E5', 'D5', 'F5', 'E5', 'D5', 'C5', null,
-  'A4', 'C5', 'F5', 'A5', 'G5', 'E5', 'C5', null,
-  'D5', 'F5', 'B4', 'D5', 'C5', null, null, null,
-  // Phrase B - Expedition Bridge (bars 9-12)
-  'E5', null, 'C5', 'E5', 'G5', null, 'E5', null,
-  'F5', null, 'D5', 'F5', 'A5', null, 'G5', null,
-  'C6', 'B5', 'A5', 'G5', 'F5', 'E5', 'D5', 'C5',
-  'D5', 'G5', 'B5', 'G5', 'C6', null, null, null,
+type MelodyStep =
+  | string
+  | null
+  | {
+      triplet: [string, string, string];
+    };
+
+/**
+ * Authentic Super Mario Bros. Overworld (Ground) Theme in 8-bit chiptune.
+ * Step resolution = '8n' at 190 BPM (8 steps = 1 bar of 4/4).
+ * Intro = steps 0..15 (bars 1-2), then main loop starts at step 16.
+ */
+const SMB_INTRO_LEN = 16;
+
+const LEAD_MELODY: MelodyStep[] = [
+  // === INTRO (Bars 1-2) ===
+  'E5', 'E5', null, 'E5', null, 'C5', 'E5', null,
+  'G5', null, null, null, 'G4', null, null, null,
+
+  // === THEME A (Bars 3-6, 1st pass) ===
+  'C5', null, null, 'G4', null, null, 'E4', null,
+  null, 'A4', null, 'B4', null, 'Bb4', 'A4', null,
+  { triplet: ['G4', 'E5', 'G5'] }, null, null, null, 'A5', null, 'F5', 'G5',
+  null, 'E5', null, 'C5', 'D5', 'B4', null, null,
+
+  // === THEME A (Bars 7-10, 2nd pass) ===
+  'C5', null, null, 'G4', null, null, 'E4', null,
+  null, 'A4', null, 'B4', null, 'Bb4', 'A4', null,
+  { triplet: ['G4', 'E5', 'G5'] }, null, null, null, 'A5', null, 'F5', 'G5',
+  null, 'E5', null, 'C5', 'D5', 'B4', null, null,
+
+  // === THEME B (Bars 11-14, 1st pass) ===
+  null, null, 'G5', 'F#5', 'F5', 'D#5', null, 'E5',
+  null, 'G#4', 'A4', 'C5', null, 'A4', 'C5', 'D5',
+  null, null, 'G5', 'F#5', 'F5', 'D#5', null, 'E5',
+  null, 'C6', null, 'C6', 'C6', null, null, null,
+
+  // === THEME B (Bars 15-18, 2nd pass) ===
+  null, null, 'G5', 'F#5', 'F5', 'D#5', null, 'E5',
+  null, 'G#4', 'A4', 'C5', null, 'A4', 'C5', 'D5',
+  null, null, 'Eb5', null, null, 'D5', null, null,
+  'C5', null, null, null, null, null, null, null,
+
+  // === THEME C (Bars 19-26) ===
+  'C5', 'C5', null, 'C5', null, 'C5', 'D5', null,
+  'E5', 'C5', null, 'A4', 'G4', null, null, null,
+  'C5', 'C5', null, 'C5', null, 'C5', 'D5', 'E5',
+  null, null, null, null, null, null, null, null,
+
+  'C5', 'C5', null, 'C5', null, 'C5', 'D5', null,
+  'E5', 'C5', null, 'A4', 'G4', null, null, null,
+  'E5', 'E5', null, 'E5', null, 'C5', 'E5', null,
+  'G5', null, null, null, 'G4', null, null, null,
+
+  // === THEME A (Bars 27-30, reprise) ===
+  'C5', null, null, 'G4', null, null, 'E4', null,
+  null, 'A4', null, 'B4', null, 'Bb4', 'A4', null,
+  { triplet: ['G4', 'E5', 'G5'] }, null, null, null, 'A5', null, 'F5', 'G5',
+  null, 'E5', null, 'C5', 'D5', 'B4', null, null,
+
+  // === THEME D (Bars 31-38, bridge) ===
+  'E5', 'C5', null, 'G4', null, null, 'G#4', null,
+  'A4', 'F5', null, 'F5', 'A4', null, null, null,
+  { triplet: ['B4', 'A5', 'A5'] }, null, null, null, { triplet: ['A5', 'G5', 'F5'] }, null, null, null,
+  'E5', 'C5', null, 'A4', 'G4', null, null, null,
+
+  'E5', 'C5', null, 'G4', null, null, 'G#4', null,
+  'A4', 'F5', null, 'F5', 'A4', null, null, null,
+  'B4', 'F5', null, 'F5', { triplet: ['F5', 'E5', 'D5'] }, null, null, null,
+  'C5', null, null, null, null, null, null, null,
 ];
 
-const HARMONY_LINE: (string | null)[] = [
-  // Phrase A
-  'E4', 'G4', 'C5', null, 'G4', 'C5', 'C5', null,
-  'B4', null, 'G4', 'E4', 'G4', 'G4', 'B4', null,
-  'A4', 'C5', 'F5', null, 'C5', 'B4', 'A4', null,
-  'G4', 'C5', 'G4', 'E4', 'B4', null, 'D4', null,
-  // Phrase A'
-  'E4', 'G4', 'C5', 'E5', 'D5', 'C5', 'B4', null,
-  'A4', 'G4', 'F4', 'A4', 'G4', 'F4', 'E4', null,
-  'F4', 'A4', 'C5', 'F5', 'E5', 'C5', 'G4', null,
-  'F4', 'A4', 'D4', 'F4', 'E4', null, null, null,
-  // Phrase B
-  'G4', null, 'E4', 'G4', 'C5', null, 'G4', null,
-  'A4', null, 'F4', 'A4', 'C5', null, 'B4', null,
-  'E5', 'D5', 'C5', 'B4', 'A4', 'G4', 'F4', 'E4',
-  'G4', 'B4', 'D5', 'B4', 'E5', null, null, null,
+const HARMONY_LINE: MelodyStep[] = [
+  // Intro
+  'F#4', 'F#4', null, 'F#4', null, 'F#4', 'F#4', null,
+  'B4', null, null, null, null, null, null, null,
+
+  // Theme A (1st)
+  'E4', null, null, 'C4', null, null, 'G3', null,
+  null, 'C4', null, 'D4', null, 'Db4', 'C4', null,
+  { triplet: ['E4', 'C5', 'E5'] }, null, null, null, 'F5', null, 'D5', 'E5',
+  null, 'C5', null, 'A4', 'B4', 'G4', null, null,
+
+  // Theme A (2nd)
+  'E4', null, null, 'C4', null, null, 'G3', null,
+  null, 'C4', null, 'D4', null, 'Db4', 'C4', null,
+  { triplet: ['E4', 'C5', 'E5'] }, null, null, null, 'F5', null, 'D5', 'E5',
+  null, 'C5', null, 'A4', 'B4', 'G4', null, null,
+
+  // Theme B (1st)
+  null, null, 'E5', 'D#5', 'D5', 'B4', null, 'C5',
+  null, 'E4', 'F4', 'G4', null, 'C4', 'E4', 'F4',
+  null, null, 'E5', 'D#5', 'D5', 'B4', null, 'C5',
+  null, 'G5', null, 'G5', 'G5', null, null, null,
+
+  // Theme B (2nd)
+  null, null, 'E5', 'D#5', 'D5', 'B4', null, 'C5',
+  null, 'E4', 'F4', 'G4', null, 'C4', 'E4', 'F4',
+  null, null, 'Ab4', null, null, 'F4', null, null,
+  'E4', null, null, null, null, null, null, null,
+
+  // Theme C
+  'G#4', 'G#4', null, 'G#4', null, 'G#4', 'Bb4', null,
+  'G4', 'E4', null, 'E4', 'C4', null, null, null,
+  'G#4', 'G#4', null, 'G#4', null, 'G#4', 'Bb4', 'G4',
+  null, null, null, null, null, null, null, null,
+
+  'G#4', 'G#4', null, 'G#4', null, 'G#4', 'Bb4', null,
+  'G4', 'E4', null, 'E4', 'C4', null, null, null,
+  'F#4', 'F#4', null, 'F#4', null, 'F#4', 'F#4', null,
+  'B4', null, null, null, null, null, null, null,
+
+  // Theme A reprise
+  'E4', null, null, 'C4', null, null, 'G3', null,
+  null, 'C4', null, 'D4', null, 'Db4', 'C4', null,
+  { triplet: ['E4', 'C5', 'E5'] }, null, null, null, 'F5', null, 'D5', 'E5',
+  null, 'C5', null, 'A4', 'B4', 'G4', null, null,
+
+  // Theme D
+  'C5', 'G4', null, 'E4', null, null, 'E4', null,
+  'F4', 'C5', null, 'C5', 'F4', null, null, null,
+  { triplet: ['G4', 'F5', 'F5'] }, null, null, null, { triplet: ['F5', 'E5', 'D5'] }, null, null, null,
+  'C5', 'G4', null, 'F4', 'E4', null, null, null,
+
+  'C5', 'G4', null, 'E4', null, null, 'E4', null,
+  'F4', 'C5', null, 'C5', 'F4', null, null, null,
+  'G4', 'D5', null, 'D5', { triplet: ['D5', 'C5', 'B4'] }, null, null, null,
+  'G4', null, null, null, null, null, null, null,
 ];
 
 const BASS_LINE: (string | null)[] = [
-  // Bars 1-4
-  'C3', null, 'G2', null, 'E2', null, 'G2', null,
-  'C3', null, 'G2', null, 'G2', 'A2', 'B2', null,
-  'F2', null, 'C3', null, 'A2', null, 'C3', null,
-  'C3', null, 'G2', null, 'G2', null, 'G2', 'B2',
-  // Bars 5-8
-  'C3', null, 'E3', null, 'G3', null, 'E3', null,
-  'D3', null, 'G2', null, 'C3', null, 'G2', null,
-  'F2', null, 'A2', null, 'C3', null, 'E2', null,
-  'G2', null, 'G2', 'B2', 'C3', null, 'G2', null,
-  // Bars 9-12
-  'C3', 'G2', 'E2', 'G2', 'C3', 'G2', 'E2', 'G2',
-  'D3', 'A2', 'F2', 'A2', 'G2', 'B2', 'D3', 'G2',
-  'A2', 'E2', 'F2', 'C3', 'D3', 'G2', 'A2', 'E2',
-  'G2', 'D3', 'G2', 'B2', 'C3', null, 'G2', null,
+  // Intro
+  'D3', 'D3', null, 'D3', null, 'D3', 'D3', null,
+  'G3', null, null, null, 'G2', null, null, null,
+
+  // Theme A (1st)
+  'G2', null, null, 'E2', null, null, 'C2', null,
+  null, 'F2', null, 'G2', null, 'Gb2', 'F2', null,
+  'E2', null, 'C3', null, 'F2', null, 'D2', 'E2',
+  null, 'C2', null, 'A2', 'B2', 'G2', null, null,
+
+  // Theme A (2nd)
+  'G2', null, null, 'E2', null, null, 'C2', null,
+  null, 'F2', null, 'G2', null, 'Gb2', 'F2', null,
+  'E2', null, 'C3', null, 'F2', null, 'D2', 'E2',
+  null, 'C2', null, 'A2', 'B2', 'G2', null, null,
+
+  // Theme B (1st)
+  'C3', null, null, 'G2', null, null, 'C3', null,
+  'F2', null, null, 'C3', 'C3', null, 'F2', null,
+  'C3', null, null, 'E2', null, null, 'G2', 'C3',
+  null, 'G3', null, 'G3', 'G3', null, 'G2', null,
+
+  // Theme B (2nd)
+  'C3', null, null, 'G2', null, null, 'C3', null,
+  'F2', null, null, 'C3', 'C3', null, 'F2', null,
+  'C3', null, 'Ab2', null, null, 'Bb2', null, null,
+  'C3', null, null, 'G2', 'C2', null, null, null,
+
+  // Theme C
+  'Ab2', null, null, 'Eb3', null, null, 'Ab2', null,
+  'G2', null, null, 'C3', null, null, 'G2', null,
+  'Ab2', null, null, 'Eb3', null, null, 'Ab2', null,
+  'G2', null, null, 'G2', 'G2', null, 'G2', null,
+
+  'Ab2', null, null, 'Eb3', null, null, 'Ab2', null,
+  'G2', null, null, 'C3', null, null, 'G2', null,
+  'D3', 'D3', null, 'D3', null, 'D3', 'D3', null,
+  'G3', null, null, null, 'G2', null, null, null,
+
+  // Theme A reprise
+  'G2', null, null, 'E2', null, null, 'C2', null,
+  null, 'F2', null, 'G2', null, 'Gb2', 'F2', null,
+  'E2', null, 'C3', null, 'F2', null, 'D2', 'E2',
+  null, 'C2', null, 'A2', 'B2', 'G2', null, null,
+
+  // Theme D
+  'C3', null, null, 'F#2', 'G2', null, 'C3', null,
+  'F2', null, 'F2', null, 'C3', 'C3', 'F2', null,
+  'D3', null, null, 'F2', 'G2', null, 'B2', null,
+  'G2', null, null, 'G2', 'C3', 'C3', 'G2', null,
+
+  'C3', null, null, 'F#2', 'G2', null, 'C3', null,
+  'F2', null, 'F2', null, 'C3', 'C3', 'F2', null,
+  'G2', null, null, 'G2', 'G2', null, 'B2', null,
+  'C3', null, 'G2', null, 'C2', null, null, null,
 ];
 
 const DRUM_LINE: ('kick' | 'hat' | 'snare' | null)[] = [
@@ -139,71 +273,94 @@ class ToneAudioEngine {
     this.bgmMaster = new Tone.Volume(this.bgmDucked ? -24 : -13).toDestination();
     this.bgmMaster.mute = this.muted || !this.bgmEnabled;
 
-    // PolySynth prevents monophonic oscillator start-time collisions completely
+    // NES Pulse 1 (Square Lead)
     this.leadSynth = new Tone.PolySynth(Tone.Synth, {
       oscillator: { type: 'square' },
-      envelope: { attack: 0.008, decay: 0.12, sustain: 0.22, release: 0.08 },
+      envelope: { attack: 0.005, decay: 0.1, sustain: 0.2, release: 0.06 },
     }).connect(this.bgmMaster);
     this.leadSynth.volume.value = -6;
 
+    // NES Pulse 2 (Harmony)
     this.harmonySynth = new Tone.PolySynth(Tone.Synth, {
       oscillator: { type: 'square' },
-      envelope: { attack: 0.01, decay: 0.1, sustain: 0.14, release: 0.06 },
+      envelope: { attack: 0.006, decay: 0.09, sustain: 0.14, release: 0.05 },
     }).connect(this.bgmMaster);
     this.harmonySynth.volume.value = -13;
 
+    // NES Triangle Bass
     this.bassSynth = new Tone.PolySynth(Tone.Synth, {
       oscillator: { type: 'triangle' },
-      envelope: { attack: 0.005, decay: 0.14, sustain: 0.32, release: 0.08 },
+      envelope: { attack: 0.004, decay: 0.12, sustain: 0.34, release: 0.06 },
     }).connect(this.bgmMaster);
-    this.bassSynth.volume.value = -2;
+    this.bassSynth.volume.value = -1;
 
     this.kickSynth = new Tone.MembraneSynth({
-      pitchDecay: 0.03,
-      octaves: 4,
-      envelope: { attack: 0.002, decay: 0.11, sustain: 0, release: 0.04 },
+      pitchDecay: 0.025,
+      octaves: 3.5,
+      envelope: { attack: 0.002, decay: 0.09, sustain: 0, release: 0.03 },
     }).connect(this.bgmMaster);
-    this.kickSynth.volume.value = -10;
+    this.kickSynth.volume.value = -12;
 
     this.noiseSynth = new Tone.NoiseSynth({
       noise: { type: 'white' },
-      envelope: { attack: 0.002, decay: 0.045, sustain: 0, release: 0.02 },
+      envelope: { attack: 0.002, decay: 0.035, sustain: 0, release: 0.02 },
     }).connect(this.bgmMaster);
-    this.noiseSynth.volume.value = -20;
+    this.noiseSynth.volume.value = -22;
 
     this.stepIndex = 0;
     this.lastStepTime = -1;
 
+    const stepSec = 60 / 190 / 2; // 1 eighth note at 190 BPM (~0.1579s)
+
     this.bgmLoop = new Tone.Loop((time) => {
       // Strictly monotonic time guard so WebAudio oscillators never collide
-      const safeTime = Math.max(time, Tone.now() + 0.004, this.lastStepTime + 0.015);
+      const safeTime = Math.max(time, Tone.now() + 0.005, this.lastStepTime + 0.015);
       this.lastStepTime = safeTime;
 
-      const idx = this.stepIndex % LEAD_MELODY.length;
-      this.stepIndex = (idx + 1) % LEAD_MELODY.length;
+      const idx = this.stepIndex;
+      // Loop back to Theme A (after intro) when reaching the end
+      const nextIdx = idx + 1 >= LEAD_MELODY.length ? SMB_INTRO_LEN : idx + 1;
+      this.stepIndex = nextIdx;
 
-      const leadNote = LEAD_MELODY[idx];
-      const harmNote = HARMONY_LINE[idx];
+      const leadStep = LEAD_MELODY[idx];
+      const harmStep = HARMONY_LINE[idx];
       const bassNote = BASS_LINE[idx];
       const drumHit = DRUM_LINE[idx % DRUM_LINE.length];
 
       try {
-        if (leadNote && this.leadSynth) {
-          this.leadSynth.triggerAttackRelease(leadNote, '16n', safeTime);
+        if (leadStep && this.leadSynth) {
+          if (typeof leadStep === 'string') {
+            this.leadSynth.triggerAttackRelease(leadStep, '16n', safeTime);
+          } else {
+            const tripletInterval = (stepSec * 4) / 3;
+            leadStep.triplet.forEach((note, k) => {
+              this.leadSynth?.triggerAttackRelease(note, '8t', safeTime + k * tripletInterval);
+            });
+          }
         }
-        if (harmNote && this.harmonySynth) {
-          this.harmonySynth.triggerAttackRelease(harmNote, '16n', safeTime);
+
+        if (harmStep && this.harmonySynth) {
+          if (typeof harmStep === 'string') {
+            this.harmonySynth.triggerAttackRelease(harmStep, '16n', safeTime);
+          } else {
+            const tripletInterval = (stepSec * 4) / 3;
+            harmStep.triplet.forEach((note, k) => {
+              this.harmonySynth?.triggerAttackRelease(note, '8t', safeTime + k * tripletInterval);
+            });
+          }
         }
+
         if (bassNote && this.bassSynth) {
           this.bassSynth.triggerAttackRelease(bassNote, '8n', safeTime);
         }
+
         if (drumHit === 'kick' && this.kickSynth) {
           this.kickSynth.triggerAttackRelease('C2', '16n', safeTime);
         } else if (drumHit === 'snare' && this.noiseSynth) {
-          this.noiseSynth.volume.value = -16;
+          this.noiseSynth.volume.value = -19;
           this.noiseSynth.triggerAttackRelease('16n', safeTime);
         } else if (drumHit === 'hat' && this.noiseSynth) {
-          this.noiseSynth.volume.value = -24;
+          this.noiseSynth.volume.value = -26;
           this.noiseSynth.triggerAttackRelease('32n', safeTime);
         }
       } catch {
@@ -223,7 +380,7 @@ class ToneAudioEngine {
       this.syncBgmVolume();
 
       const transport = Tone.getTransport();
-      transport.bpm.value = 152;
+      transport.bpm.value = 190;
 
       if (!this.bgmPlaying && this.bgmLoop) {
         this.bgmLoop.start(0);

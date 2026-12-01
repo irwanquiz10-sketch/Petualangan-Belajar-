@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Lock, LogIn, ShieldCheck, X } from 'lucide-react';
+import { Cloud, Lock, LogIn, ShieldCheck, X } from 'lucide-react';
 import { AdminSession, TeacherAccount } from '../types/nusaquest';
+import { signInWithGoogleAdmin } from '../utils/cloudSync';
 import { verifyAdminCredentials } from '../utils/storage';
 
 interface AdminLoginModalProps {
@@ -19,9 +20,31 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
   if (!isOpen) return null;
+
+  const handleGoogleLogin = async () => {
+    setErrorMsg('');
+    setGoogleLoading(true);
+    try {
+      const res = await signInWithGoogleAdmin();
+      if (res.ok) {
+        onLoginSuccess({
+          role: res.role,
+          username: res.username,
+          fullName: res.fullName,
+          email: res.email,
+          isCloudSynced: true,
+        });
+      } else {
+        setErrorMsg(res.message);
+      }
+    } finally {
+      setGoogleLoading(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -41,6 +64,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
           role: res.role,
           username: res.username,
           fullName: res.fullName,
+          isCloudSynced: false,
         });
       } else {
         setErrorMsg('Username atau kata sandi tidak sesuai.');
@@ -57,7 +81,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
       aria-modal="true"
       aria-labelledby="admin-login-title"
     >
-      <div className="bg-[#FDF6E3] border border-[#1B4332]/20 rounded-2xl max-w-md w-full p-6 sm:p-8 shadow-2xl relative">
+      <div className="bg-[#FDF6E3] border border-[#1B4332]/20 rounded-2xl max-w-md w-full p-6 sm:p-8 shadow-2xl relative space-y-5">
         <button
           type="button"
           onClick={onClose}
@@ -67,7 +91,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
           <X className="w-5 h-5" />
         </button>
 
-        <div className="flex items-center gap-3 mb-5">
+        <div className="flex items-center gap-3">
           <div className="w-11 h-11 rounded-xl bg-[#1B4332] text-[#F59E0B] flex items-center justify-center shrink-0">
             <ShieldCheck className="w-6 h-6" />
           </div>
@@ -79,7 +103,30 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
           </div>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <div className="bg-white rounded-xl border border-[#1B4332]/15 p-4 space-y-2.5">
+          <p className="text-xs text-[#1B4332]/80 leading-relaxed">
+            Gunakan akun Google Admin untuk menyinkronkan bank soal, materi, kisi-kisi, dan rekap nilai antara versi draf dan deploy secara otomatis.
+          </p>
+          <button
+            type="button"
+            disabled={googleLoading || loading}
+            onClick={handleGoogleLogin}
+            className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-[#1B4332] font-bold text-sm transition-colors"
+          >
+            <Cloud className="w-4 h-4" />
+            {googleLoading ? 'Menghubungkan Google...' : 'Masuk dengan Google (Sync Cloud)'}
+          </button>
+        </div>
+
+        <div className="relative flex items-center justify-center">
+          <div className="border-t border-[#1B4332]/15 w-full" />
+          <span className="bg-[#FDF6E3] px-3 text-[11px] font-semibold text-[#1B4332]/60 whitespace-nowrap">
+            atau akun lokal
+          </span>
+          <div className="border-t border-[#1B4332]/15 w-full" />
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-3.5">
           <div>
             <label htmlFor="admin-username" className="block text-xs font-semibold text-[#1B4332] mb-1.5">
               Username
@@ -121,11 +168,11 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
 
           <button
             type="submit"
-            disabled={loading}
+            disabled={loading || googleLoading}
             className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-[#1B4332] hover:bg-[#143326] text-[#FDF6E3] font-bold text-sm transition-colors"
           >
             <LogIn className="w-4 h-4" />
-            {loading ? 'Memverifikasi...' : 'Masuk Dashboard'}
+            {loading ? 'Memverifikasi...' : 'Masuk Akun Lokal'}
           </button>
         </form>
       </div>

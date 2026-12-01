@@ -1,0 +1,250 @@
+{
+  "entities": {
+    "ExamPackage": {
+      "title": "ExamPackage",
+      "description": "Paket soal TKA HOTS multi-paket beserta daftar pertanyaan PG, PGK, PG Analitis, dan BS.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "code": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "questions": {
+          "type": "array"
+        }
+      },
+      "required": ["id", "name", "code", "description", "active", "questions"]
+    },
+    "StudyMaterial": {
+      "title": "StudyMaterial",
+      "description": "Dokumen materi atau kisi-kisi pembelajaran beserta bagian interaktifnya.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "category": {
+          "type": "string",
+          "enum": ["Materi", "Kisi-Kisi"]
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "documentType": {
+          "type": "string",
+          "enum": ["gdrive", "pdf", "image", "html"]
+        },
+        "documentUrl": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "htmlContent": {
+          "type": "string",
+          "maxLength": 150000
+        },
+        "chapters": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "maxLength": 64
+        }
+      },
+      "required": ["id", "title", "category", "description", "documentType", "chapters", "createdAt"]
+    },
+    "ExamSettings": {
+      "title": "ExamSettings",
+      "description": "Pengaturan jadwal akses, durasi ujian, acak opsi, dan nilai KKM global.",
+      "type": "object",
+      "properties": {
+        "durationMinutes": { "type": "number" },
+        "scheduleEnabled": { "type": "boolean" },
+        "startTime": { "type": "string", "maxLength": 10 },
+        "endTime": { "type": "string", "maxLength": 10 },
+        "hardCutoff": { "type": "boolean" },
+        "shuffleOptions": { "type": "boolean" },
+        "questionsPerSession": { "type": "number" },
+        "kkm": { "type": "number" }
+      },
+      "required": [
+        "durationMinutes",
+        "scheduleEnabled",
+        "startTime",
+        "endTime",
+        "hardCutoff",
+        "shuffleOptions",
+        "questionsPerSession",
+        "kkm"
+      ]
+    },
+    "AdminSettings": {
+      "title": "AdminSettings",
+      "description": "Konfigurasi webhook Google Sheets khusus untuk admin dan guru.",
+      "type": "object",
+      "properties": {
+        "webhookUrl": { "type": "string", "maxLength": 2000 }
+      },
+      "required": ["webhookUrl"]
+    },
+    "DistCounter": {
+      "title": "DistCounter",
+      "description": "Penghitung rotasi distribusi paket soal anti-contek antar peserta.",
+      "type": "object",
+      "properties": {
+        "counter": { "type": "number" }
+      },
+      "required": ["counter"]
+    },
+    "StudentResult": {
+      "title": "StudentResult",
+      "description": "Rekap hasil ujian siswa beserta daftar jawaban yang dikerjakan.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "className": { "type": "string", "maxLength": 60 },
+        "absen": { "type": "string", "maxLength": 60 },
+        "character": {
+          "type": "string",
+          "enum": ["penjelajah", "ksatria", "navigator", "cendekia"]
+        },
+        "packageId": { "type": "string", "maxLength": 128 },
+        "packageName": { "type": "string", "maxLength": 200 },
+        "score": { "type": "number" },
+        "correctCount": { "type": "number" },
+        "wrongCount": { "type": "number" },
+        "totalQuestions": { "type": "number" },
+        "durationSeconds": { "type": "number" },
+        "status": {
+          "type": "string",
+          "enum": ["TUNTAS", "REMEDIAL"]
+        },
+        "completedAt": { "type": "string", "maxLength": 64 },
+        "answers": { "type": "array" }
+      },
+      "required": [
+        "id",
+        "studentName",
+        "className",
+        "absen",
+        "character",
+        "packageId",
+        "packageName",
+        "score",
+        "correctCount",
+        "wrongCount",
+        "totalQuestions",
+        "durationSeconds",
+        "status",
+        "completedAt",
+        "answers"
+      ]
+    },
+    "TeacherAccount": {
+      "title": "TeacherAccount",
+      "description": "Akun guru mitra yang terdaftar oleh Super Admin.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": { "type": "string", "maxLength": 80 },
+        "fullName": { "type": "string", "maxLength": 140 },
+        "school": { "type": "string", "maxLength": 160 },
+        "email": { "type": "string", "maxLength": 160 },
+        "passwordHash": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "username", "fullName", "school", "passwordHash", "createdAt"]
+    },
+    "AuthorizedEmail": {
+      "title": "AuthorizedEmail",
+      "description": "Daftar email Google guru yang diizinkan mengelola database cloud.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 160 },
+        "teacherId": { "type": "string", "maxLength": 128 },
+        "fullName": { "type": "string", "maxLength": 140 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["email", "teacherId", "fullName", "createdAt"]
+    },
+    "AdminMember": {
+      "title": "AdminMember",
+      "description": "Dokumen penanda UID admin cloud.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 160 },
+        "role": { "type": "string", "enum": ["superadmin", "teacher"] }
+      },
+      "required": ["email", "role"]
+    }
+  },
+  "firestore": {
+    "/packages/{packageId}": {
+      "schema": { "$ref": "#/entities/ExamPackage" },
+      "description": "Koleksi paket soal TKA HOTS yang disinkronkan antara versi draf dan deploy."
+    },
+    "/materials/{materialId}": {
+      "schema": { "$ref": "#/entities/StudyMaterial" },
+      "description": "Koleksi materi pembelajaran dan kisi-kisi ujian."
+    },
+    "/appConfig/examSettings": {
+      "schema": { "$ref": "#/entities/ExamSettings" },
+      "description": "Dokumen tunggal pengaturan durasi, jadwal, dan KKM."
+    },
+    "/appConfig/adminSettings": {
+      "schema": { "$ref": "#/entities/AdminSettings" },
+      "description": "Dokumen tunggal konfigurasi webhook admin."
+    },
+    "/appConfig/distCounter": {
+      "schema": { "$ref": "#/entities/DistCounter" },
+      "description": "Penghitung distribusi paket soal antar peserta."
+    },
+    "/results/{resultId}": {
+      "schema": { "$ref": "#/entities/StudentResult" },
+      "description": "Koleksi hasil ujian siswa."
+    },
+    "/teachers/{teacherId}": {
+      "schema": { "$ref": "#/entities/TeacherAccount" },
+      "description": "Koleksi akun guru mitra yang dikelola Super Admin."
+    },
+    "/authorizedEmails/{emailId}": {
+      "schema": { "$ref": "#/entities/AuthorizedEmail" },
+      "description": "Peta email Google guru terverifikasi yang memiliki akses kelola admin."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminMember" },
+      "description": "Dokumen UID admin terverifikasi."
+    }
+  }
+}

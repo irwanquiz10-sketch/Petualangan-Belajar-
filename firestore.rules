@@ -1,0 +1,251 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() >= 3 &&
+        email.size() <= 160 &&
+        email.matches('^[a-zA-Z0-9._%+\\-]+@[a-zA-Z0-9.\\-]+\\.[a-zA-Z]{2,}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() &&
+        request.auth.token.email is string &&
+        request.auth.token.email_verified == true;
+    }
+
+    function isSuperAdmin() {
+      return isVerifiedUser() &&
+        request.auth.token.email.lower() == 'irwanquiz10@gmail.com';
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email.lower() == 'irwanquiz10@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        exists(/databases/$(database)/documents/authorizedEmails/$(request.auth.token.email.lower()))
+      );
+    }
+
+    function isValidExamPackage(data) {
+      return data.keys().hasAll(['id', 'name', 'code', 'description', 'active', 'questions']) &&
+        data.keys().hasOnly(['id', 'name', 'code', 'description', 'active', 'questions']) &&
+        isValidId(data.id) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 200 &&
+        data.code is string && data.code.size() >= 1 && data.code.size() <= 64 &&
+        data.description is string && data.description.size() <= 1000 &&
+        data.active is bool &&
+        data.questions is list && data.questions.size() <= 150 &&
+        (data.questions.size() == 0 || data.questions[0] is map);
+    }
+
+    function isValidStudyMaterial(data) {
+      return data.keys().hasAll(['id', 'title', 'category', 'description', 'documentType', 'chapters', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'title', 'category', 'description', 'documentType', 'documentUrl', 'htmlContent', 'chapters', 'createdAt']) &&
+        isValidId(data.id) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 240 &&
+        data.category in ['Materi', 'Kisi-Kisi'] &&
+        data.description is string && data.description.size() <= 1000 &&
+        data.documentType in ['gdrive', 'pdf', 'image', 'html'] &&
+        (!('documentUrl' in data) || (data.documentUrl is string && data.documentUrl.size() <= 2000)) &&
+        (!('htmlContent' in data) || (data.htmlContent is string && data.htmlContent.size() <= 150000)) &&
+        data.chapters is list && data.chapters.size() <= 100 &&
+        (data.chapters.size() == 0 || data.chapters[0] is map) &&
+        data.createdAt is string && data.createdAt.size() >= 1 && data.createdAt.size() <= 64;
+    }
+
+    function isValidExamSettings(data) {
+      return data.keys().hasAll([
+          'durationMinutes', 'scheduleEnabled', 'startTime', 'endTime',
+          'hardCutoff', 'shuffleOptions', 'questionsPerSession', 'kkm'
+        ]) &&
+        data.keys().hasOnly([
+          'durationMinutes', 'scheduleEnabled', 'startTime', 'endTime',
+          'hardCutoff', 'shuffleOptions', 'questionsPerSession', 'kkm'
+        ]) &&
+        data.durationMinutes is number && data.durationMinutes >= 1 && data.durationMinutes <= 300 &&
+        data.scheduleEnabled is bool &&
+        data.startTime is string && data.startTime.size() >= 4 && data.startTime.size() <= 10 &&
+        data.endTime is string && data.endTime.size() >= 4 && data.endTime.size() <= 10 &&
+        data.hardCutoff is bool &&
+        data.shuffleOptions is bool &&
+        data.questionsPerSession is number && data.questionsPerSession >= 0 && data.questionsPerSession <= 200 &&
+        data.kkm is number && data.kkm >= 0 && data.kkm <= 100;
+    }
+
+    function isValidAdminSettings(data) {
+      return data.keys().hasAll(['webhookUrl']) &&
+        data.keys().hasOnly(['webhookUrl']) &&
+        data.webhookUrl is string && data.webhookUrl.size() <= 2000;
+    }
+
+    function isValidDistCounter(data) {
+      return data.keys().hasAll(['counter']) &&
+        data.keys().hasOnly(['counter']) &&
+        data.counter is int && data.counter >= 0 && data.counter <= 100000000;
+    }
+
+    function isValidStudentResult(data) {
+      return data.keys().hasAll([
+          'id', 'studentName', 'className', 'absen', 'character',
+          'packageId', 'packageName', 'score', 'correctCount', 'wrongCount',
+          'totalQuestions', 'durationSeconds', 'status', 'completedAt', 'answers'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'studentName', 'className', 'absen', 'character',
+          'packageId', 'packageName', 'score', 'correctCount', 'wrongCount',
+          'totalQuestions', 'durationSeconds', 'status', 'completedAt', 'answers'
+        ]) &&
+        isValidId(data.id) &&
+        data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 120 &&
+        data.className is string && data.className.size() >= 1 && data.className.size() <= 60 &&
+        data.absen is string && data.absen.size() >= 1 && data.absen.size() <= 60 &&
+        data.character in ['penjelajah', 'ksatria', 'navigator', 'cendekia'] &&
+        data.packageId is string && data.packageId.size() >= 1 && data.packageId.size() <= 128 &&
+        data.packageName is string && data.packageName.size() >= 1 && data.packageName.size() <= 200 &&
+        data.score is number && data.score >= 0 && data.score <= 100 &&
+        data.correctCount is number && data.correctCount >= 0 && data.correctCount <= 300 &&
+        data.wrongCount is number && data.wrongCount >= 0 && data.wrongCount <= 300 &&
+        data.totalQuestions is number && data.totalQuestions >= 0 && data.totalQuestions <= 300 &&
+        data.durationSeconds is number && data.durationSeconds >= 0 && data.durationSeconds <= 86400 &&
+        data.status in ['TUNTAS', 'REMEDIAL'] &&
+        data.completedAt is string && data.completedAt.size() >= 1 && data.completedAt.size() <= 64 &&
+        data.answers is list && data.answers.size() <= 300 &&
+        (data.answers.size() == 0 || data.answers[0] is map);
+    }
+
+    function isValidTeacherAccount(data) {
+      return data.keys().hasAll(['id', 'username', 'fullName', 'school', 'passwordHash', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'username', 'fullName', 'school', 'email', 'passwordHash', 'createdAt']) &&
+        isValidId(data.id) &&
+        data.username is string && data.username.size() >= 1 && data.username.size() <= 80 &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 140 &&
+        data.school is string && data.school.size() <= 160 &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
+        data.passwordHash is string && data.passwordHash.size() >= 8 && data.passwordHash.size() <= 128 &&
+        data.createdAt is string && data.createdAt.size() >= 1 && data.createdAt.size() <= 64;
+    }
+
+    function isValidAuthorizedEmail(data) {
+      return data.keys().hasAll(['email', 'teacherId', 'fullName', 'createdAt']) &&
+        data.keys().hasOnly(['email', 'teacherId', 'fullName', 'createdAt']) &&
+        isValidEmail(data.email) &&
+        isValidId(data.teacherId) &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 140 &&
+        data.createdAt is string && data.createdAt.size() >= 1 && data.createdAt.size() <= 64;
+    }
+
+    // Connection health check doc
+    match /test/connection {
+      allow get: if true;
+      allow list, write: if false;
+    }
+
+    // Exam Packages
+    match /packages/{packageId} {
+      allow get: if isValidId(packageId) && (isAdmin() || existing().active == true);
+      allow list: if isAdmin() || resource.data.active == true;
+      allow create: if isAdmin() && isValidId(packageId) && isValidExamPackage(incoming()) && incoming().id == packageId;
+      allow update: if isAdmin() && isValidId(packageId) && isValidExamPackage(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'code', 'description', 'active', 'questions']);
+      allow delete: if isAdmin() && isValidId(packageId);
+    }
+
+    // Study Materials & Kisi-Kisi
+    match /materials/{materialId} {
+      allow get: if isValidId(materialId) && existing().category in ['Materi', 'Kisi-Kisi'];
+      allow list: if isAdmin() || resource.data.category in ['Materi', 'Kisi-Kisi'];
+      allow create: if isAdmin() && isValidId(materialId) && isValidStudyMaterial(incoming()) && incoming().id == materialId;
+      allow update: if isAdmin() && isValidId(materialId) && isValidStudyMaterial(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'description', 'documentType', 'documentUrl', 'htmlContent', 'chapters']);
+      allow delete: if isAdmin() && isValidId(materialId);
+    }
+
+    // App Config Docs
+    match /appConfig/examSettings {
+      allow get: if true;
+      allow list: if false;
+      allow create, update: if isAdmin() && isValidExamSettings(incoming());
+      allow delete: if false;
+    }
+
+    match /appConfig/adminSettings {
+      allow get: if isAdmin();
+      allow list: if false;
+      allow create, update: if isAdmin() && isValidAdminSettings(incoming());
+      allow delete: if false;
+    }
+
+    match /appConfig/distCounter {
+      allow get: if true;
+      allow list: if false;
+      allow create, update: if isValidDistCounter(incoming());
+      allow delete: if false;
+    }
+
+    // Student Exam Results (students can submit results; only admins/teachers can read/edit/delete)
+    match /results/{resultId} {
+      allow create: if isValidId(resultId) && isValidStudentResult(incoming()) && incoming().id == resultId;
+      allow get: if isAdmin() && isValidId(resultId);
+      allow list: if isAdmin();
+      allow update: if isAdmin() && isValidId(resultId) && isValidStudentResult(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'studentName', 'className', 'absen', 'character', 'packageId', 'packageName',
+          'score', 'correctCount', 'wrongCount', 'totalQuestions', 'durationSeconds',
+          'status', 'completedAt', 'answers'
+        ]);
+      allow delete: if isAdmin() && isValidId(resultId);
+    }
+
+    // Teacher Accounts (Super Admin only)
+    match /teachers/{teacherId} {
+      allow get: if isSuperAdmin() && isValidId(teacherId);
+      allow list: if isSuperAdmin();
+      allow create: if isSuperAdmin() && isValidId(teacherId) && isValidTeacherAccount(incoming()) && incoming().id == teacherId;
+      allow update: if isSuperAdmin() && isValidId(teacherId) && isValidTeacherAccount(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['username', 'fullName', 'school', 'email', 'passwordHash']);
+      allow delete: if isSuperAdmin() && isValidId(teacherId);
+    }
+
+    // Authorized Google Emails for Teacher Cloud Admin
+    match /authorizedEmails/{emailId} {
+      allow get: if isVerifiedUser() && (isSuperAdmin() || request.auth.token.email.lower() == emailId);
+      allow list: if isSuperAdmin();
+      allow create, update: if isSuperAdmin() && isValidEmail(emailId) && isValidAuthorizedEmail(incoming()) && incoming().email == emailId;
+      allow delete: if isSuperAdmin() && isValidEmail(emailId);
+    }
+
+    // Admin UID documents (read-only self check; Super Admin managed)
+    match /admins/{adminId} {
+      allow get: if isVerifiedUser() && (isSuperAdmin() || request.auth.uid == adminId);
+      allow list: if isSuperAdmin();
+      allow create, update, delete: if isSuperAdmin() && isValidId(adminId);
+    }
+  }
+}

@@ -114,6 +114,7 @@ export interface TeacherAccount {
   username: string;
   fullName: string;
   school: string;
+  email?: string;
   passwordHash: string;
   createdAt: string;
 }
@@ -122,6 +123,8 @@ export interface AdminSession {
   role: 'superadmin' | 'teacher';
   username: string;
   fullName: string;
+  email?: string;
+  isCloudSynced?: boolean;
 }
 
 export interface ToastMessage {

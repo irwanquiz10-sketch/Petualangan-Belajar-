@@ -4,6 +4,8 @@ import {
   BookOpen,
   CheckCircle2,
   Clock,
+  Cloud,
+  CloudOff,
   Download,
   Eye,
   FileSpreadsheet,
@@ -71,6 +73,7 @@ interface AdminDashboardProps {
   onUpdateTeachers: (next: TeacherAccount[]) => void;
   onUpdateWebhookUrl: (url: string) => void;
   onPreviewMaterial: (materialId: string) => void;
+  onConnectCloudSync?: () => Promise<void>;
   onLogout: () => void;
   onBackHome: () => void;
   onNotify: (type: 'success' | 'error' | 'warning' | 'info', title: string, message?: string) => void;
@@ -94,6 +97,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   onUpdateTeachers,
   onUpdateWebhookUrl,
   onPreviewMaterial,
+  onConnectCloudSync,
   onLogout,
   onBackHome,
   onNotify,
@@ -164,9 +168,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [tUsername, setTUsername] = useState('');
   const [tFullName, setTFullName] = useState('');
   const [tSchool, setTSchool] = useState('');
+  const [tEmail, setTEmail] = useState('');
   const [tPassword, setTPassword] = useState('');
   const [webhookDraft, setWebhookDraft] = useState(webhookUrl);
   const [testingWebhook, setTestingWebhook] = useState(false);
+
+  useEffect(() => {
+    setDurationDraft(settings.durationMinutes);
+    setScheduleEnabledDraft(settings.scheduleEnabled);
+    setStartDraft(settings.startTime);
+    setEndDraft(settings.endTime);
+    setHardCutoffDraft(settings.hardCutoff);
+  }, [settings]);
+
+  useEffect(() => {
+    setWebhookDraft(webhookUrl);
+  }, [webhookUrl]);
 
   useEffect(() => {
     const id = setInterval(() => setNow(new Date()), 1000);
@@ -592,11 +609,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       return;
     }
     const passwordHash = await sha256Hex(tPassword);
+    const cleanEmail = tEmail.trim().toLowerCase();
     const created: TeacherAccount = {
       id: `tch-${Date.now()}`,
       username: tUsername.trim(),
       fullName: tFullName.trim(),
       school: tSchool.trim() || 'Sekolah Mitra',
+      ...(cleanEmail ? { email: cleanEmail } : {}),
       passwordHash,
       createdAt: new Date().toISOString(),
     };
@@ -604,6 +623,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setTUsername('');
     setTFullName('');
     setTSchool('');
+    setTEmail('');
     setTPassword('');
     onNotify('success', 'Akun Guru Ditambahkan', created.fullName);
   };
@@ -770,7 +790,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            {session.isCloudSynced ? (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-500/20 text-emerald-200 border border-emerald-400/30">
+                <Cloud className="w-3.5 h-3.5" />
+                Database Cloud Aktif
+              </span>
+            ) : (
+              onConnectCloudSync && (
+                <button
+                  type="button"
+                  onClick={() => void onConnectCloudSync()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-400/20 hover:bg-amber-400/30 text-[#FDE68A] border border-amber-300/40 transition-colors"
+                >
+                  <CloudOff className="w-3.5 h-3.5" />
+                  Hubungkan Cloud Sync
+                </button>
+              )
+            )}
             <button
               type="button"
               onClick={onBackHome}
@@ -792,6 +829,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       </header>
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+        {!session.isCloudSynced && onConnectCloudSync && (
+          <div className="bg-amber-50 border border-amber-300 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3 no-print">
+            <p className="text-xs sm:text-sm text-amber-950">
+              Anda masuk dengan akun lokal. Hubungkan akun Google Admin agar semua perubahan dan rekap nilai tersinkron otomatis antara versi draf dan versi deploy.
+            </p>
+            <button
+              type="button"
+              onClick={() => void onConnectCloudSync()}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1B4332] hover:bg-[#143326] text-[#FDF6E3] text-xs font-bold shrink-0"
+            >
+              <Cloud className="w-4 h-4" />
+              Hubungkan Google Cloud
+            </button>
+          </div>
+        )}
         {/* Tab Strip */}
         <nav className="flex items-center gap-1.5 overflow-x-auto pb-1 no-print" aria-label="Menu dashboard">
           {tabs
@@ -2522,6 +2574,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     placeholder="Sekolah / Mata Pelajaran"
                     className="px-3 py-2 rounded-xl bg-white border border-[#1B4332]/20 text-sm"
                   />
+                  <input
+                    type="email"
+                    value={tEmail}
+                    onChange={(e) => setTEmail(e.target.value)}
+                    placeholder="Email Google Guru (opsional untuk Sync Cloud)"
+                    className="sm:col-span-2 px-3 py-2 rounded-xl bg-white border border-[#1B4332]/20 text-sm"
+                  />
                 </div>
                 <button
                   type="submit"
@@ -2545,6 +2604,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         <p className="text-sm font-bold">{t.fullName}</p>
                         <p className="text-xs text-[#1B4332]/70">
                           Username: <span className="font-mono">{t.username}</span> · {t.school}
+                          {t.email ? ` · Google: ${t.email}` : ''}
                         </p>
                       </div>
                       <button
