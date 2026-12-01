@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import { StudentResult } from '../types/nusaquest';
 import { downloadStudentDiscussionHtml } from '../utils/exportUtils';
-import { formatTimeMMSS } from '../utils/helpers';
+import { formatTimeMMSS, isAttemptedAnswer } from '../utils/helpers';
 import { CharacterAvatarSvg } from './ExpeditionArtwork';
 
 interface ResultScreenProps {
@@ -24,7 +24,11 @@ const LETTERS = ['A', 'B', 'C', 'D', 'E'];
 export const ResultScreen: React.FC<ResultScreenProps> = ({ result, kkm, onBackHome }) => {
   const [filter, setFilter] = useState<'all' | 'wrong' | 'correct'>('all');
 
-  const filteredAnswers = result.answers.filter((ans) => {
+  const workedAnswers = result.answers.filter(isAttemptedAnswer);
+  const workedCorrectCount = workedAnswers.filter((ans) => ans.isCorrect).length;
+  const workedWrongCount = workedAnswers.length - workedCorrectCount;
+
+  const filteredAnswers = workedAnswers.filter((ans) => {
     if (filter === 'wrong') return !ans.isCorrect;
     if (filter === 'correct') return ans.isCorrect;
     return true;
@@ -107,7 +111,7 @@ export const ResultScreen: React.FC<ResultScreenProps> = ({ result, kkm, onBackH
                 filter === 'all' ? 'bg-[#1B4332] text-[#FDF6E3]' : 'text-[#1B4332]/75 hover:text-[#1B4332]'
               }`}
             >
-              Semua ({result.answers.length})
+              Semua ({workedAnswers.length})
             </button>
             <button
               type="button"
@@ -116,7 +120,7 @@ export const ResultScreen: React.FC<ResultScreenProps> = ({ result, kkm, onBackH
                 filter === 'wrong' ? 'bg-[#1B4332] text-[#FDF6E3]' : 'text-[#1B4332]/75 hover:text-[#1B4332]'
               }`}
             >
-              Hanya Salah ({result.wrongCount})
+              Hanya Salah ({workedWrongCount})
             </button>
             <button
               type="button"
@@ -125,7 +129,7 @@ export const ResultScreen: React.FC<ResultScreenProps> = ({ result, kkm, onBackH
                 filter === 'correct' ? 'bg-[#1B4332] text-[#FDF6E3]' : 'text-[#1B4332]/75 hover:text-[#1B4332]'
               }`}
             >
-              Hanya Benar ({result.correctCount})
+              Hanya Benar ({workedCorrectCount})
             </button>
           </div>
 
@@ -159,18 +163,31 @@ export const ResultScreen: React.FC<ResultScreenProps> = ({ result, kkm, onBackH
 
         {/* Question Review List */}
         <div className="space-y-4">
+          <p className="text-xs font-medium text-[#1B4332]/75 px-1">
+            Menampilkan pembahasan untuk <strong className="text-[#1B4332]">{workedAnswers.length} soal</strong> yang telah dikerjakan (dari {result.totalQuestions} soal pada paket ini).
+          </p>
           {filteredAnswers.length === 0 ? (
             <div className="bg-white rounded-xl border border-[#1B4332]/15 p-6 text-center text-sm text-[#1B4332]/75">
-              Tidak ada soal pada kategori filter ini.
+              {workedAnswers.length === 0
+                ? 'Belum ada soal yang dikerjakan pada sesi ini, sehingga tidak ada pembahasan yang ditampilkan.'
+                : 'Tidak ada soal yang dikerjakan pada kategori filter ini.'}
             </div>
           ) : (
             filteredAnswers.map((ans, idx) => {
+              const isMultiBs =
+                ans.type === 'BS' && Array.isArray(ans.bsStatements) && ans.bsStatements.length > 0;
+              const typeBadge = ans.isAnalyticalEssay
+                ? 'PG Analitis'
+                : isMultiBs
+                  ? 'BS (3 Pernyataan)'
+                  : ans.type;
+
               const selectedText =
-                ans.selectedIndices.map((i) => `${LETTERS[i]}. ${ans.options[i] ?? ''}`).join('; ') ||
+                ans.selectedIndices.map((i) => `${LETTERS[i]}. ${ans.options[i] ?? ''}`).join('\n\n') ||
                 'Tidak dijawab';
               const correctText = ans.correctIndices
                 .map((i) => `${LETTERS[i]}. ${ans.options[i] ?? ''}`)
-                .join('; ');
+                .join('\n\n');
 
               return (
                 <article
@@ -179,7 +196,7 @@ export const ResultScreen: React.FC<ResultScreenProps> = ({ result, kkm, onBackH
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                     <span className="font-semibold text-[#1B4332]/75">
-                      Butir #{idx + 1} · {ans.type} · Level {ans.cognitiveLevel}
+                      Butir #{idx + 1} · {typeBadge} · Level {ans.cognitiveLevel}
                     </span>
                     <span
                       className={`inline-flex items-center gap-1 font-bold ${
@@ -208,16 +225,53 @@ export const ResultScreen: React.FC<ResultScreenProps> = ({ result, kkm, onBackH
                     {ans.questionText}
                   </p>
 
-                  <div className="grid sm:grid-cols-2 gap-3 text-xs sm:text-sm pt-1">
-                    <div className="p-3 rounded-xl bg-[#FDF6E3]/60 border border-[#1B4332]/10">
-                      <p className="font-bold text-[#1B4332]/70 mb-1">Jawaban Kamu:</p>
-                      <p className="text-[#1B4332]">{selectedText}</p>
+                  {isMultiBs && ans.bsStatements ? (
+                    <div className="rounded-xl border border-[#1B4332]/15 overflow-hidden text-xs sm:text-sm">
+                      <table className="w-full text-left border-collapse">
+                        <thead>
+                          <tr className="bg-[#FDF6E3] border-b border-[#1B4332]/15 font-bold text-[#1B4332]">
+                            <th className="py-2 px-3 w-10 text-center">No</th>
+                            <th className="py-2 px-3">Pernyataan</th>
+                            <th className="py-2 px-3 w-28 text-center">Jawaban</th>
+                            <th className="py-2 px-3 w-24 text-center">Kunci</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#1B4332]/10">
+                          {ans.bsStatements.map((st, sIdx) => {
+                            const val = ans.selectedBsValues?.[sIdx] ?? null;
+                            const ok = val === st.isTrue;
+                            return (
+                              <tr key={sIdx} className={ok ? 'bg-emerald-50/50' : 'bg-red-50/50'}>
+                                <td className="py-2.5 px-3 text-center font-bold">{sIdx + 1}</td>
+                                <td className="py-2.5 px-3 text-[#1B4332]">{st.text}</td>
+                                <td
+                                  className={`py-2.5 px-3 text-center font-bold ${
+                                    ok ? 'text-emerald-700' : 'text-red-700'
+                                  }`}
+                                >
+                                  {val === null ? 'Kosong' : val ? 'Benar' : 'Salah'}
+                                </td>
+                                <td className="py-2.5 px-3 text-center font-bold text-emerald-800">
+                                  {st.isTrue ? 'Benar' : 'Salah'}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
                     </div>
-                    <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200">
-                      <p className="font-bold text-emerald-800 mb-1">Kunci Jawaban:</p>
-                      <p className="text-emerald-950">{correctText}</p>
+                  ) : (
+                    <div className="grid sm:grid-cols-2 gap-3 text-xs sm:text-sm pt-1">
+                      <div className="p-3 rounded-xl bg-[#FDF6E3]/60 border border-[#1B4332]/10">
+                        <p className="font-bold text-[#1B4332]/70 mb-1">Jawaban Kamu:</p>
+                        <p className="text-[#1B4332] whitespace-pre-line leading-relaxed">{selectedText}</p>
+                      </div>
+                      <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200">
+                        <p className="font-bold text-emerald-800 mb-1">Kunci Jawaban:</p>
+                        <p className="text-emerald-950 whitespace-pre-line leading-relaxed">{correctText}</p>
+                      </div>
                     </div>
-                  </div>
+                  )}
 
                   <div className="bg-[#FFFBEB] border border-[#F59E0B]/30 rounded-xl p-3.5 text-xs sm:text-sm text-[#78350F] leading-relaxed">
                     <strong>Pembahasan:</strong> {ans.explanation}

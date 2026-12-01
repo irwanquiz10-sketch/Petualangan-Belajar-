@@ -2,15 +2,22 @@ export type QuestionType = 'PG' | 'PGK' | 'BS';
 export type CognitiveLevel = 'C4' | 'C5' | 'C6';
 export type CharacterId = 'penjelajah' | 'ksatria' | 'navigator' | 'cendekia';
 
+export interface BsStatement {
+  text: string;
+  isTrue: boolean;
+}
+
 export interface TkaQuestion {
   id: string;
   type: QuestionType;
+  isAnalyticalEssay?: boolean;
   cognitiveLevel: CognitiveLevel;
   topic: string;
   stimulus: string;
   question: string;
   options: string[];
-  correctIndices: number[]; // For PG: [idx], PGK: [idx1, idx2...], BS: [0] (Benar) or [1] (Salah)
+  correctIndices: number[]; // For PG: [idx], PGK: [idx1, idx2...], simple BS: [0] (Benar) or [1] (Salah)
+  bsStatements?: BsStatement[]; // For multi-statement Benar/Salah (3 statements per question)
   explanation: string;
 }
 
@@ -73,10 +80,13 @@ export interface AnsweredRecord {
   questionText: string;
   stimulus: string;
   type: QuestionType;
+  isAnalyticalEssay?: boolean;
   cognitiveLevel: CognitiveLevel;
   options: string[];
   correctIndices: number[];
   selectedIndices: number[];
+  bsStatements?: BsStatement[];
+  selectedBsValues?: (boolean | null)[];
   isCorrect: boolean;
   explanation: string;
 }

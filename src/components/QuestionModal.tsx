@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, Lock, XCircle, ZoomIn, ZoomOut, ArrowRight } from 'lucide-react';
+import { CheckCircle2, Lock, X, XCircle, ZoomIn, ZoomOut, ArrowRight } from 'lucide-react';
 import { AnsweredRecord, TkaQuestion } from '../types/nusaquest';
 import { toneAudio } from '../utils/audio';
 
@@ -8,6 +8,8 @@ interface QuestionModalProps {
   questionNumber: number;
   totalQuestions: number;
   onComplete: (record: AnsweredRecord) => void;
+  previewMode?: boolean;
+  onClosePreview?: () => void;
 }
 
 const LETTERS = ['A', 'B', 'C', 'D', 'E'];
@@ -17,21 +19,30 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
   questionNumber,
   totalQuestions,
   onComplete,
+  previewMode = false,
+  onClosePreview,
 }) => {
   const [selectedIndices, setSelectedIndices] = useState<number[]>([]);
+  const [bsSelections, setBsSelections] = useState<(boolean | null)[]>([]);
   const [locked, setLocked] = useState(false);
   const [isCorrect, setIsCorrect] = useState(false);
   const [zoomPercent, setZoomPercent] = useState(100);
 
   useEffect(() => {
     setSelectedIndices([]);
+    setBsSelections(question?.bsStatements ? question.bsStatements.map(() => null) : []);
     setLocked(false);
     setIsCorrect(false);
-  }, [question?.id]);
+  }, [question?.id, question?.bsStatements]);
 
   if (!question) return null;
 
   const isMulti = question.type === 'PGK';
+  const isMultiBs = question.type === 'BS' && Array.isArray(question.bsStatements) && question.bsStatements.length > 0;
+
+  const canLock = isMultiBs
+    ? bsSelections.length === question.bsStatements!.length && bsSelections.every((v) => v !== null)
+    : selectedIndices.length > 0;
 
   const handleSelect = (idx: number) => {
     if (locked) return;
@@ -44,14 +55,28 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
     }
   };
 
-  const handleLockAnswer = () => {
-    if (locked || selectedIndices.length === 0) return;
+  const handleSelectBsRow = (rowIdx: number, val: boolean) => {
+    if (locked) return;
+    setBsSelections((prev) => {
+      const next = [...prev];
+      next[rowIdx] = val;
+      return next;
+    });
+  };
 
-    const sortedSelected = [...selectedIndices].sort((a, b) => a - b);
-    const sortedCorrect = [...question.correctIndices].sort((a, b) => a - b);
-    const matched =
-      sortedSelected.length === sortedCorrect.length &&
-      sortedSelected.every((val, i) => val === sortedCorrect[i]);
+  const handleLockAnswer = () => {
+    if (locked || !canLock) return;
+
+    let matched = false;
+    if (isMultiBs && question.bsStatements) {
+      matched = question.bsStatements.every((st, i) => bsSelections[i] === st.isTrue);
+    } else {
+      const sortedSelected = [...selectedIndices].sort((a, b) => a - b);
+      const sortedCorrect = [...question.correctIndices].sort((a, b) => a - b);
+      matched =
+        sortedSelected.length === sortedCorrect.length &&
+        sortedSelected.every((val, i) => val === sortedCorrect[i]);
+    }
 
     setIsCorrect(matched);
     setLocked(true);
@@ -69,10 +94,13 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
       questionText: question.question,
       stimulus: question.stimulus,
       type: question.type,
+      isAnalyticalEssay: question.isAnalyticalEssay,
       cognitiveLevel: question.cognitiveLevel,
       options: question.options,
       correctIndices: question.correctIndices,
       selectedIndices,
+      bsStatements: question.bsStatements,
+      selectedBsValues: isMultiBs ? bsSelections : undefined,
       isCorrect,
       explanation: question.explanation,
     });
@@ -80,10 +108,16 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
 
   const typeLabel =
     question.type === 'PG'
-      ? 'Pilihan Ganda'
+      ? question.isAnalyticalEssay
+        ? 'Pilihan Ganda Analitis (Paragraf Analisis)'
+        : 'Pilihan Ganda'
       : question.type === 'PGK'
-        ? 'Pilihan Ganda Kompleks (Pilih lebih dari satu)'
-        : 'Benar / Salah';
+        ? 'Pilihan Ganda Kompleks (Pilih semua jawaban benar)'
+        : isMultiBs
+          ? 'Benar / Salah (Evaluasi Semua Pernyataan)'
+          : 'Benar / Salah';
+
+  const bsAnsweredCount = bsSelections.filter((v) => v !== null).length;
 
   return (
     <div
@@ -104,24 +138,37 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
             </h2>
           </div>
 
-          <div className="flex items-center gap-1 bg-white/10 rounded-lg px-1.5 py-1 shrink-0">
-            <button
-              type="button"
-              onClick={() => setZoomPercent((z) => Math.max(85, z - 10))}
-              aria-label="Perkecil teks soal"
-              className="px-2 py-1 rounded text-xs font-semibold hover:bg-white/15 inline-flex items-center gap-1"
-            >
-              <ZoomOut className="w-3.5 h-3.5" />-
-            </button>
-            <span className="text-xs font-mono tabular-nums px-1">{zoomPercent}%</span>
-            <button
-              type="button"
-              onClick={() => setZoomPercent((z) => Math.min(135, z + 10))}
-              aria-label="Perbesar teks soal"
-              className="px-2 py-1 rounded text-xs font-semibold hover:bg-white/15 inline-flex items-center gap-1"
-            >
-              <ZoomIn className="w-3.5 h-3.5" />+
-            </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-1 bg-white/10 rounded-lg px-1.5 py-1">
+              <button
+                type="button"
+                onClick={() => setZoomPercent((z) => Math.max(85, z - 10))}
+                aria-label="Perkecil teks soal"
+                className="px-2 py-1 rounded text-xs font-semibold hover:bg-white/15 inline-flex items-center gap-1"
+              >
+                <ZoomOut className="w-3.5 h-3.5" />-
+              </button>
+              <span className="text-xs font-mono tabular-nums px-1">{zoomPercent}%</span>
+              <button
+                type="button"
+                onClick={() => setZoomPercent((z) => Math.min(135, z + 10))}
+                aria-label="Perbesar teks soal"
+                className="px-2 py-1 rounded text-xs font-semibold hover:bg-white/15 inline-flex items-center gap-1"
+              >
+                <ZoomIn className="w-3.5 h-3.5" />+
+              </button>
+            </div>
+
+            {previewMode && onClosePreview && (
+              <button
+                type="button"
+                onClick={onClosePreview}
+                aria-label="Tutup pratinjau soal"
+                className="p-2 rounded-lg bg-white/15 hover:bg-white/25 text-[#FDF6E3] transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
           </div>
         </div>
 
@@ -138,51 +185,136 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
 
           <p className="text-base font-semibold text-[#1B4332] leading-relaxed">{question.question}</p>
 
-          <div className="space-y-2.5">
-            {question.options.map((opt, idx) => {
-              const isSelected = selectedIndices.includes(idx);
-              const isKey = question.correctIndices.includes(idx);
+          {isMultiBs && question.bsStatements ? (
+            <div className="bg-white rounded-xl border border-[#1B4332]/15 overflow-hidden">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="bg-[#1B4332]/5 border-b border-[#1B4332]/15 text-xs font-bold text-[#1B4332]">
+                    <th className="py-2.5 px-3 w-10 text-center">No</th>
+                    <th className="py-2.5 px-3">Pernyataan</th>
+                    <th className="py-2.5 px-3 w-44 text-center">Pilihan</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#1B4332]/10 text-sm">
+                  {question.bsStatements.map((st, rowIdx) => {
+                    const chosen = bsSelections[rowIdx];
+                    const rowRight = chosen === st.isTrue;
+                    return (
+                      <tr
+                        key={rowIdx}
+                        className={
+                          locked
+                            ? rowRight
+                              ? 'bg-emerald-50/70'
+                              : 'bg-red-50/70'
+                            : 'hover:bg-[#FDF6E3]/50'
+                        }
+                      >
+                        <td className="py-3 px-3 text-center font-bold text-[#1B4332]/70 align-top">
+                          {rowIdx + 1}
+                        </td>
+                        <td className="py-3 px-3 text-[#1B4332] leading-relaxed align-top">
+                          <p>{st.text}</p>
+                          {locked && (
+                            <p className="text-xs font-semibold mt-1 text-[#1B4332]/75">
+                              Kunci: <span className="text-emerald-700">{st.isTrue ? 'Benar' : 'Salah'}</span>
+                            </p>
+                          )}
+                        </td>
+                        <td className="py-3 px-3 align-top">
+                          <div className="flex items-center justify-center gap-1.5">
+                            {[true, false].map((boolVal) => {
+                              const isPicked = chosen === boolVal;
+                              const isActualKey = st.isTrue === boolVal;
 
-              let optionStyle =
-                'bg-white border-[#1B4332]/15 text-[#1B4332] hover:border-[#1B4332]/60';
-              if (!locked && isSelected) {
-                optionStyle = 'bg-[#FEF3C7] border-[#F59E0B] text-[#1B4332] ring-2 ring-[#F59E0B]/40';
-              } else if (locked) {
-                if (isKey) {
-                  optionStyle = 'bg-emerald-50 border-emerald-600 text-emerald-950';
-                } else if (isSelected && !isKey) {
-                  optionStyle = 'bg-red-50 border-red-500 text-red-950';
-                } else {
-                  optionStyle = 'bg-white/70 border-[#1B4332]/10 text-[#1B4332]/60';
+                              let btnCls =
+                                'bg-[#FDF6E3] border-[#1B4332]/20 text-[#1B4332] hover:border-[#1B4332]';
+                              if (!locked && isPicked) {
+                                btnCls =
+                                  'bg-[#1B4332] border-[#1B4332] text-[#FDF6E3] ring-2 ring-[#F59E0B]/60';
+                              } else if (locked) {
+                                if (isActualKey) {
+                                  btnCls = 'bg-emerald-600 border-emerald-700 text-white';
+                                } else if (isPicked && !isActualKey) {
+                                  btnCls = 'bg-red-600 border-red-700 text-white';
+                                } else {
+                                  btnCls = 'bg-gray-100 border-gray-200 text-gray-400';
+                                }
+                              }
+
+                              return (
+                                <button
+                                  key={String(boolVal)}
+                                  type="button"
+                                  disabled={locked}
+                                  onClick={() => handleSelectBsRow(rowIdx, boolVal)}
+                                  className={`px-3 py-1.5 rounded-lg border text-xs font-bold transition-colors ${btnCls}`}
+                                >
+                                  {boolVal ? 'Benar' : 'Salah'}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {question.options.map((opt, idx) => {
+                const isSelected = selectedIndices.includes(idx);
+                const isKey = question.correctIndices.includes(idx);
+
+                let optionStyle =
+                  'bg-white border-[#1B4332]/15 text-[#1B4332] hover:border-[#1B4332]/60';
+                if (!locked && isSelected) {
+                  optionStyle = 'bg-[#FEF3C7] border-[#F59E0B] text-[#1B4332] ring-2 ring-[#F59E0B]/40';
+                } else if (locked) {
+                  if (isKey) {
+                    optionStyle = 'bg-emerald-50 border-emerald-600 text-emerald-950';
+                  } else if (isSelected && !isKey) {
+                    optionStyle = 'bg-red-50 border-red-500 text-red-950';
+                  } else {
+                    optionStyle = 'bg-white/70 border-[#1B4332]/10 text-[#1B4332]/60';
+                  }
                 }
-              }
 
-              return (
-                <button
-                  key={idx}
-                  type="button"
-                  disabled={locked}
-                  onClick={() => handleSelect(idx)}
-                  className={`w-full text-left px-4 py-3 rounded-xl border transition-all flex items-start gap-3 ${optionStyle}`}
-                >
-                  <span
-                    className={`w-7 h-7 rounded-lg text-xs font-bold flex items-center justify-center shrink-0 mt-0.5 border ${
-                      isSelected
-                        ? 'bg-[#1B4332] text-[#FDF6E3] border-[#1B4332]'
-                        : 'bg-[#FDF6E3] text-[#1B4332] border-[#1B4332]/20'
-                    }`}
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    disabled={locked}
+                    onClick={() => handleSelect(idx)}
+                    className={`w-full text-left px-4 py-3 rounded-xl border transition-all flex items-start gap-3 ${optionStyle}`}
                   >
-                    {question.type === 'BS' ? (idx === 0 ? 'B' : 'S') : LETTERS[idx] || idx + 1}
-                  </span>
-                  <span className="flex-1 text-sm leading-relaxed">{opt}</span>
-                  {locked && isKey && <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />}
-                  {locked && isSelected && !isKey && (
-                    <XCircle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
-                  )}
-                </button>
-              );
-            })}
-          </div>
+                    <span
+                      className={`w-7 h-7 rounded-lg text-xs font-bold flex items-center justify-center shrink-0 mt-0.5 border ${
+                        isSelected
+                          ? 'bg-[#1B4332] text-[#FDF6E3] border-[#1B4332]'
+                          : 'bg-[#FDF6E3] text-[#1B4332] border-[#1B4332]/20'
+                      }`}
+                    >
+                      {question.type === 'BS' ? (idx === 0 ? 'B' : 'S') : LETTERS[idx] || idx + 1}
+                    </span>
+                    <span
+                      className={`flex-1 text-sm leading-relaxed ${
+                        question.isAnalyticalEssay ? 'whitespace-pre-line text-justify' : ''
+                      }`}
+                    >
+                      {opt}
+                    </span>
+                    {locked && isKey && <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />}
+                    {locked && isSelected && !isKey && (
+                      <XCircle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           {locked && (
             <div
@@ -215,15 +347,17 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
           <p className="text-xs text-[#1B4332]/70">
             {locked
               ? 'Klik lanjut untuk kembali ke arena platformer.'
-              : isMulti
-                ? `Terpilih ${selectedIndices.length} opsi.`
-                : 'Pilih satu jawaban lalu kunci jawaban.'}
+              : isMultiBs && question.bsStatements
+                ? `Dinilai ${bsAnsweredCount}/${question.bsStatements.length} pernyataan.`
+                : isMulti
+                  ? `Terpilih ${selectedIndices.length} opsi.`
+                  : 'Pilih satu jawaban lalu kunci jawaban.'}
           </p>
 
           {!locked ? (
             <button
               type="button"
-              disabled={selectedIndices.length === 0}
+              disabled={!canLock}
               onClick={handleLockAnswer}
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] disabled:bg-gray-200 disabled:text-gray-400 text-[#1B4332] font-bold text-sm transition-colors whitespace-nowrap"
             >
@@ -233,10 +367,10 @@ export const QuestionModal: React.FC<QuestionModalProps> = ({
           ) : (
             <button
               type="button"
-              onClick={handleContinue}
+              onClick={previewMode && onClosePreview ? onClosePreview : handleContinue}
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#1B4332] hover:bg-[#143326] text-[#FDF6E3] font-bold text-sm transition-colors whitespace-nowrap"
             >
-              Lanjut Petualangan
+              {previewMode ? 'Tutup Pratinjau' : 'Lanjut Petualangan'}
               <ArrowRight className="w-4 h-4" />
             </button>
           )}

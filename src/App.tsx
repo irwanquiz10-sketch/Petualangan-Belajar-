@@ -18,7 +18,7 @@ import {
 import { AdminDashboard } from './components/AdminDashboard';
 import { AdminLoginModal } from './components/AdminLoginModal';
 import { ExamGateModal } from './components/ExamGateModal';
-import { HeroExpeditionSvg } from './components/ExpeditionArtwork';
+import { Hero3DShowcase } from './components/Hero3DShowcase';
 import { GlossaryModal } from './components/GlossaryModal';
 import { MaterialViewerModal } from './components/MaterialViewerModal';
 import { PlatformerGame } from './components/PlatformerGame';
@@ -137,6 +137,11 @@ export default function App() {
     saveWebhookUrl(url);
   };
 
+  const handleUpdateResults = (next: StudentResult[]) => {
+    setResults(next);
+    saveResults(next);
+  };
+
   const handleClearResults = () => {
     setResults([]);
     saveResults([]);
@@ -235,6 +240,7 @@ export default function App() {
           onUpdateSettings={handleUpdateSettings}
           onUpdatePackages={handleUpdatePackages}
           onUpdateMaterials={handleUpdateMaterials}
+          onUpdateResults={handleUpdateResults}
           onClearResults={handleClearResults}
           onUpdateTeachers={handleUpdateTeachers}
           onUpdateWebhookUrl={handleUpdateWebhookUrl}
@@ -354,7 +360,7 @@ export default function App() {
                     Jelajahi Rimba Pengetahuan, Taklukkan Kotak Prasasti TKA
                   </h1>
                   <p className="text-base sm:text-lg text-[#1B4332]/85 leading-relaxed max-w-2xl">
-                    Gabungkan petualangan game platformer melintasi bukit Nusantara dengan evaluasi Tes Kemampuan Akademik berbasis stimulus HOTS multi-paket yang anti-contek.
+                    Gabungkan petualangan game platformer 3D melintasi rimba Nusantara menghadapi monster T-Rex, Raptor, dan penjaga kuno dengan evaluasi Tes Kemampuan Akademik berbasis stimulus HOTS multi-paket yang anti-contek.
                   </p>
 
                   <div className="flex flex-wrap items-center gap-3.5 pt-1">
@@ -402,7 +408,7 @@ export default function App() {
                 </div>
 
                 <div className="lg:col-span-5 flex items-center justify-center">
-                  <HeroExpeditionSvg />
+                  <Hero3DShowcase />
                 </div>
               </div>
             </section>
@@ -460,9 +466,9 @@ export default function App() {
                     className="text-left bg-white p-6 rounded-2xl border border-[#1B4332]/15 hover:border-[#1B4332] transition-all"
                   >
                     <Play className="w-6 h-6 text-[#F59E0B] mb-3" />
-                    <h3 className="font-display text-lg font-bold mb-1">Simulasi TKA</h3>
+                    <h3 className="font-display text-lg font-bold mb-1">Simulasi TKA 3D</h3>
                     <p className="text-sm text-[#1B4332]/75 leading-relaxed">
-                      Mulai ekspedisi platformer dengan distribusi paket otomatis anti-contek sesuai absen.
+                      Mulai ekspedisi platformer 3D melawan T-Rex &amp; monster rimba dengan distribusi paket anti-contek.
                     </p>
                   </button>
 

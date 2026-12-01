@@ -1,6 +1,6 @@
 import * as XLSX from 'xlsx';
 import { ExamPackage, StudentResult, TkaQuestion } from '../types/nusaquest';
-import { escapeHtml, formatTimeMMSS } from './helpers';
+import { escapeHtml, formatTimeMMSS, isAttemptedAnswer } from './helpers';
 
 export interface ItemAnalysisRow {
   no: number;
@@ -83,18 +83,32 @@ export function downloadExcelTemplate(): void {
       Pembahasan: 'Sumpah Pemuda menyatukan gerakan pemuda lintas daerah dan meneguhkan bahasa Indonesia sebagai identitas nasional.',
     },
     {
+      Tipe: 'PG Analitis',
+      Level_Kognitif: 'C6',
+      Topik: 'Metode Kritik Sumber Sejarah',
+      Stimulus: 'Seorang peneliti menemukan surat berstempel tahun 1946 namun memakai ejaan resmi tahun 1972.',
+      Pertanyaan: 'Rancanglah langkah kritik eksternal dan internal untuk menguji keaslian surat tersebut!',
+      Opsi_A: 'Peneliti memeriksa ciri fisik kertas, tinta, stempel, dan ketidaksesuaian ejaan 1972 sebagai langkah kritik eksternal untuk menguji autentisitas dokumen.\n\nSelanjutnya peneliti menjalankan kritik internal dengan menilai kejujuran isi dan membandingkannya dengan arsip sezaman agar rekonstruksi sejarah terbebas dari sumber palsu.',
+      Opsi_B: 'Peneliti cukup menanyakan cerita kolektor surat tanpa perlu menguji bahan kertas maupun ejaan dokumen.\n\nApabila kolektor meyakinkan kebenarannya, dokumen langsung dijadikan bukti utama penulisan sejarah.',
+      Opsi_C: 'Pengujian ejaan 1972 termasuk tahap historiografi yang dilakukan setelah laporan selesai dicetak.\n\nSementara kritik internal bertugas menguji keawetan kertas dan warna tinta stempel.',
+      Opsi_D: 'Surat bertanggal 1946 otomatis berstatus sumber primer yang kebal dari bias sehingga tidak memerlukan verifikasi.\n\nPerbedaan ejaan dianggap sebagai variasi gaya tulis biasa yang tidak memengaruhi keabsahan arsip.',
+      Opsi_E: 'Peneliti sebaiknya menyunting sendiri ejaan di dalam surat agar sesuai tahun 1946 sebelum mengutipnya.\n\nLangkah tersebut menjaga keselarasan narasi buku sejarah dari pertentangan sumber.',
+      Kunci_Jawaban: 'A',
+      Pembahasan: 'Kritik eksternal menguji keaslian fisik dan anakronisme ejaan, sedangkan kritik internal menilai kredibilitas isi melalui perbandingan sumber sezaman.',
+    },
+    {
       Tipe: 'BS',
-      Level_Kognitif: 'C4',
-      Topik: 'Diplomasi Awal Kemerdekaan',
+      Level_Kognitif: 'C5',
+      Topik: 'Diplomasi & Metode Sejarah',
       Stimulus: 'Perjanjian Linggarjati (1947) mengakui kekuasaan de facto Republik Indonesia atas Jawa, Madura, dan Sumatra.',
-      Pertanyaan: 'Pernyataan: Perjanjian Linggarjati memperluas wilayah kedaulatan de facto RI hingga mencakup seluruh Kalimantan dan Sulawesi.',
-      Opsi_A: 'Benar',
-      Opsi_B: 'Salah',
-      Opsi_C: '',
+      Pertanyaan: 'Nilailah kebenaran pernyataan berikut ini!',
+      Opsi_A: 'Perjanjian Linggarjati mengakui kekuasaan de facto RI atas Jawa, Madura, dan Sumatra.',
+      Opsi_B: 'Perjanjian Linggarjati mencakup pengakuan penuh atas seluruh wilayah Kalimantan dan Sulawesi.',
+      Opsi_C: 'Memeriksa naskah asli Perjanjian Linggarjati merupakan contoh kritik sumber sejarah.',
       Opsi_D: '',
       Opsi_E: '',
-      Kunci_Jawaban: 'B',
-      Pembahasan: 'Pernyataan salah karena Linggarjati hanya mengakui wilayah de facto Jawa, Madura, dan Sumatra.',
+      Kunci_Jawaban: '1. Benar; 2. Salah; 3. Benar',
+      Pembahasan: '1. Benar. 2. Salah (wilayah de facto Linggarjati meliputi Jawa, Madura, dan Sumatra). 3. Benar.',
     },
   ];
   const ws = XLSX.utils.json_to_sheet(rows);
@@ -105,21 +119,26 @@ export function downloadExcelTemplate(): void {
 
 export function exportPackageToExcel(pkg: ExamPackage): void {
   const letters = ['A', 'B', 'C', 'D', 'E'];
-  const rows = pkg.questions.map((q, idx) => ({
-    No: idx + 1,
-    Tipe: q.type,
-    Level_Kognitif: q.cognitiveLevel,
-    Topik: q.topic,
-    Stimulus: q.stimulus,
-    Pertanyaan: q.question,
-    Opsi_A: q.options[0] ?? '',
-    Opsi_B: q.options[1] ?? '',
-    Opsi_C: q.options[2] ?? '',
-    Opsi_D: q.options[3] ?? '',
-    Opsi_E: q.options[4] ?? '',
-    Kunci_Jawaban: q.correctIndices.map((i) => letters[i] ?? '').filter(Boolean).join(','),
-    Pembahasan: q.explanation,
-  }));
+  const rows = pkg.questions.map((q, idx) => {
+    const isMultiBs = q.type === 'BS' && Array.isArray(q.bsStatements) && q.bsStatements.length > 0;
+    return {
+      No: idx + 1,
+      Tipe: q.isAnalyticalEssay ? 'PG Analitis' : q.type,
+      Level_Kognitif: q.cognitiveLevel,
+      Topik: q.topic,
+      Stimulus: q.stimulus,
+      Pertanyaan: q.question,
+      Opsi_A: isMultiBs ? q.bsStatements![0]?.text ?? '' : q.options[0] ?? '',
+      Opsi_B: isMultiBs ? q.bsStatements![1]?.text ?? '' : q.options[1] ?? '',
+      Opsi_C: isMultiBs ? q.bsStatements![2]?.text ?? '' : q.options[2] ?? '',
+      Opsi_D: isMultiBs ? '' : q.options[3] ?? '',
+      Opsi_E: isMultiBs ? '' : q.options[4] ?? '',
+      Kunci_Jawaban: isMultiBs
+        ? q.bsStatements!.map((st, sIdx) => `${sIdx + 1}. ${st.isTrue ? 'Benar' : 'Salah'}`).join('; ')
+        : q.correctIndices.map((i) => letters[i] ?? '').filter(Boolean).join(','),
+      Pembahasan: q.explanation,
+    };
+  });
   const ws = XLSX.utils.json_to_sheet(rows);
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, pkg.code.slice(0, 30));
@@ -279,17 +298,58 @@ export function exportItemAnalysisToCsv(pkgName: string, rows: ItemAnalysisRow[]
 
 export function downloadStudentDiscussionHtml(result: StudentResult): void {
   const letters = ['A', 'B', 'C', 'D', 'E'];
-  const itemsHtml = result.answers
-    .map((ans, idx) => {
-      const selectedStr = ans.selectedIndices.map((i) => `${letters[i]}. ${ans.options[i] ?? ''}`).join('; ') || 'Tidak dijawab';
-      const correctStr = ans.correctIndices.map((i) => `${letters[i]}. ${ans.options[i] ?? ''}`).join('; ');
+  const workedAnswers = result.answers.filter(isAttemptedAnswer);
+  const itemsHtml =
+    workedAnswers.length === 0
+      ? '<div class="card">Belum ada soal yang dikerjakan pada sesi ini.</div>'
+      : workedAnswers
+          .map((ans, idx) => {
+      const isMultiBs =
+        ans.type === 'BS' && Array.isArray(ans.bsStatements) && ans.bsStatements.length > 0;
+      const typeLabel = ans.isAnalyticalEssay
+        ? 'PG Analitis'
+        : isMultiBs
+          ? 'BS (3 Pernyataan)'
+          : ans.type;
+
+      let answerSectionHtml = '';
+      if (isMultiBs && ans.bsStatements) {
+        const rows = ans.bsStatements
+          .map((st, sIdx) => {
+            const val = ans.selectedBsValues?.[sIdx] ?? null;
+            const userStr = val === null ? 'Kosong' : val ? 'Benar' : 'Salah';
+            const keyStr = st.isTrue ? 'Benar' : 'Salah';
+            return `<tr>
+              <td>${sIdx + 1}</td>
+              <td>${escapeHtml(st.text)}</td>
+              <td>${escapeHtml(userStr)}</td>
+              <td><strong>${escapeHtml(keyStr)}</strong></td>
+            </tr>`;
+          })
+          .join('');
+        answerSectionHtml = `
+          <table class="bs-table">
+            <thead><tr><th>No</th><th>Pernyataan</th><th>Jawaban Kamu</th><th>Kunci</th></tr></thead>
+            <tbody>${rows}</tbody>
+          </table>`;
+      } else {
+        const selectedStr =
+          ans.selectedIndices.map((i) => `${letters[i]}. ${ans.options[i] ?? ''}`).join('\n\n') ||
+          'Tidak dijawab';
+        const correctStr = ans.correctIndices
+          .map((i) => `${letters[i]}. ${ans.options[i] ?? ''}`)
+          .join('\n\n');
+        answerSectionHtml = `
+          <p style="white-space: pre-line;"><strong>Jawaban Kamu:</strong><br/>${escapeHtml(selectedStr)}</p>
+          <p style="white-space: pre-line;"><strong>Kunci Jawaban:</strong><br/>${escapeHtml(correctStr)}</p>`;
+      }
+
       return `
       <div class="card ${ans.isCorrect ? 'ok' : 'bad'}">
-        <div class="meta">Soal #${idx + 1} • ${escapeHtml(ans.type)} • Level ${escapeHtml(ans.cognitiveLevel)} • <strong>${ans.isCorrect ? 'BENAR' : 'SALAH'}</strong></div>
+        <div class="meta">Soal #${idx + 1} • ${escapeHtml(typeLabel)} • Level ${escapeHtml(ans.cognitiveLevel)} • <strong>${ans.isCorrect ? 'BENAR' : 'SALAH'}</strong></div>
         ${ans.stimulus ? `<blockquote class="stimulus">${escapeHtml(ans.stimulus)}</blockquote>` : ''}
         <p class="question">${escapeHtml(ans.questionText)}</p>
-        <p><strong>Jawaban Kamu:</strong> ${escapeHtml(selectedStr)}</p>
-        <p><strong>Kunci Jawaban:</strong> ${escapeHtml(correctStr)}</p>
+        ${answerSectionHtml}
         <div class="explain"><strong>Pembahasan:</strong> ${escapeHtml(ans.explanation)}</div>
       </div>`;
     })
@@ -313,6 +373,9 @@ export function downloadStudentDiscussionHtml(result: StudentResult): void {
     .stimulus { background: #f8fafc; padding: 10px 14px; border-radius: 8px; margin: 8px 0; font-style: italic; }
     .question { font-weight: 600; font-size: 15px; margin: 10px 0; }
     .explain { background: #fef3c7; padding: 10px 14px; border-radius: 8px; margin-top: 10px; font-size: 14px; }
+    .bs-table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 13px; }
+    .bs-table th, .bs-table td { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: left; }
+    .bs-table th { background: #f1f5f9; }
   </style>
 </head>
 <body>
@@ -320,6 +383,7 @@ export function downloadStudentDiscussionHtml(result: StudentResult): void {
     <h1>Laporan Hasil & Pembahasan NusaQuest TKA</h1>
     <p>Nama: <strong>${escapeHtml(result.studentName)}</strong> | Kelas: <strong>${escapeHtml(result.className)}</strong> | Absen/NIS: <strong>${escapeHtml(result.absen)}</strong></p>
     <p>Paket: ${escapeHtml(result.packageName)} | Durasi: ${escapeHtml(formatTimeMMSS(result.durationSeconds))} | Status: <strong>${escapeHtml(result.status)} (KKM 75)</strong></p>
+    <p>Pembahasan Soal Dikerjakan: <strong>${workedAnswers.length} dari ${result.totalQuestions} soal</strong></p>
     <div class="score">Nilai Akhir: ${result.score} (${result.correctCount}/${result.totalQuestions} Benar)</div>
   </div>
   ${itemsHtml}
@@ -338,12 +402,14 @@ export async function parseImportedQuestionsFile(file: File): Promise<TkaQuestio
     return arr.map((item: Partial<TkaQuestion>, idx: number) => ({
       id: item.id || `imp-${Date.now()}-${idx}`,
       type: (['PG', 'PGK', 'BS'].includes(String(item.type)) ? item.type : 'PG') as TkaQuestion['type'],
+      isAnalyticalEssay: Boolean(item.isAnalyticalEssay),
       cognitiveLevel: (['C4', 'C5', 'C6'].includes(String(item.cognitiveLevel)) ? item.cognitiveLevel : 'C4') as TkaQuestion['cognitiveLevel'],
       topic: String(item.topic || 'Sejarah Nusantara'),
       stimulus: String(item.stimulus || ''),
       question: String(item.question || 'Pertanyaan tanpa judul'),
       options: Array.isArray(item.options) && item.options.length > 0 ? item.options.map(String) : ['Opsi A', 'Opsi B', 'Opsi C', 'Opsi D'],
       correctIndices: Array.isArray(item.correctIndices) && item.correctIndices.length > 0 ? item.correctIndices.map(Number) : [0],
+      bsStatements: Array.isArray(item.bsStatements) ? item.bsStatements : undefined,
       explanation: String(item.explanation || 'Pembahasan belum tersedia.'),
     }));
   }
@@ -359,6 +425,7 @@ export async function parseImportedQuestionsFile(file: File): Promise<TkaQuestio
     .filter((row) => String(row.Pertanyaan || row.pertanyaan || '').trim().length > 0)
     .map((row, idx) => {
       const rawType = String(row.Tipe || row.tipe || 'PG').trim().toUpperCase();
+      const isAnalyticalEssay = rawType === 'PG ANALITIS' || rawType === 'PGA' || rawType === 'URAIAN';
       const type: TkaQuestion['type'] = rawType === 'PGK' || rawType === 'BS' ? rawType : 'PG';
       const rawLevel = String(row.Level_Kognitif || row.level || 'C4').trim().toUpperCase();
       const cognitiveLevel: TkaQuestion['cognitiveLevel'] =
@@ -367,15 +434,48 @@ export async function parseImportedQuestionsFile(file: File): Promise<TkaQuestio
       const optsRaw = [row.Opsi_A, row.Opsi_B, row.Opsi_C, row.Opsi_D, row.Opsi_E]
         .map((v) => String(v ?? '').trim())
         .filter((v) => v.length > 0);
+      const rawKey = String(row.Kunci_Jawaban || row.kunci || 'A').trim();
+      const upperKey = rawKey.toUpperCase();
+
+      // Detect multi-statement Benar/Salah (e.g. "1. Benar; 2. Salah; 3. Benar" or "Benar, Salah, Benar")
+      const bsTokens = upperKey.match(/\b(BENAR|SALAH|B|S)\b/g);
+      const isMultiBs =
+        type === 'BS' &&
+        optsRaw.length >= 2 &&
+        !(optsRaw.length === 2 && optsRaw[0].toLowerCase() === 'benar' && optsRaw[1].toLowerCase() === 'salah') &&
+        bsTokens &&
+        bsTokens.length >= 2;
+
+      if (isMultiBs && bsTokens) {
+        const bsStatements = optsRaw.map((text, sIdx) => {
+          const tok = bsTokens[sIdx] || 'BENAR';
+          return {
+            text,
+            isTrue: tok === 'BENAR' || tok === 'B',
+          };
+        });
+        return {
+          id: `xls-${Date.now()}-${idx}`,
+          type: 'BS' as const,
+          cognitiveLevel,
+          topic: String(row.Topik || row.topik || 'Topik TKA').trim(),
+          stimulus: String(row.Stimulus || row.stimulus || '').trim(),
+          question: String(row.Pertanyaan || row.pertanyaan || '').trim(),
+          options: ['Benar', 'Salah'],
+          correctIndices: [0],
+          bsStatements,
+          explanation: String(row.Pembahasan || row.pembahasan || 'Pembahasan belum diisi.').trim(),
+        };
+      }
+
       const options =
         type === 'BS' && optsRaw.length < 2 ? ['Benar', 'Salah'] : optsRaw.length >= 2 ? optsRaw : ['Opsi A', 'Opsi B', 'Opsi C', 'Opsi D'];
 
-      const rawKey = String(row.Kunci_Jawaban || row.kunci || 'A').trim().toUpperCase();
       let correctIndices: number[] = [];
-      if (rawKey === 'BENAR') correctIndices = [0];
-      else if (rawKey === 'SALAH') correctIndices = [1];
+      if (upperKey === 'BENAR') correctIndices = [0];
+      else if (upperKey === 'SALAH') correctIndices = [1];
       else {
-        correctIndices = rawKey
+        correctIndices = upperKey
           .split(/[,;\s]+/)
           .map((k) => letterToIdx[k])
           .filter((n) => typeof n === 'number' && n >= 0 && n < options.length);
@@ -385,6 +485,7 @@ export async function parseImportedQuestionsFile(file: File): Promise<TkaQuestio
       return {
         id: `xls-${Date.now()}-${idx}`,
         type,
+        isAnalyticalEssay: isAnalyticalEssay || undefined,
         cognitiveLevel,
         topic: String(row.Topik || row.topik || 'Topik TKA').trim(),
         stimulus: String(row.Stimulus || row.stimulus || '').trim(),

@@ -12,6 +12,7 @@ import {
   Layers,
   Lock,
   LogOut,
+  Pencil,
   Plus,
   Printer,
   Send,
@@ -19,12 +20,14 @@ import {
   Trash2,
   Upload,
   Users,
+  X,
 } from 'lucide-react';
 import {
   AdminSession,
   CognitiveLevel,
   ExamPackage,
   ExamSettings,
+  InteractiveChapter,
   QuestionType,
   StudentResult,
   StudyMaterial,
@@ -50,6 +53,7 @@ import {
   sanitizeUrl,
   sha256Hex,
 } from '../utils/helpers';
+import { QuestionModal } from './QuestionModal';
 
 interface AdminDashboardProps {
   session: AdminSession;
@@ -62,6 +66,7 @@ interface AdminDashboardProps {
   onUpdateSettings: (next: ExamSettings) => void;
   onUpdatePackages: (next: ExamPackage[]) => void;
   onUpdateMaterials: (next: StudyMaterial[]) => void;
+  onUpdateResults: (next: StudentResult[]) => void;
   onClearResults: () => void;
   onUpdateTeachers: (next: TeacherAccount[]) => void;
   onUpdateWebhookUrl: (url: string) => void;
@@ -84,6 +89,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   onUpdateSettings,
   onUpdatePackages,
   onUpdateMaterials,
+  onUpdateResults,
   onClearResults,
   onUpdateTeachers,
   onUpdateWebhookUrl,
@@ -102,21 +108,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [endDraft, setEndDraft] = useState<string>(settings.endTime);
   const [hardCutoffDraft, setHardCutoffDraft] = useState<boolean>(settings.hardCutoff);
 
-  // Tab 2: Add Material state
+  // Tab 2: Add / Edit Material state
+  const [editingMatId, setEditingMatId] = useState<string | null>(null);
   const [matTitle, setMatTitle] = useState('');
   const [matCategory, setMatCategory] = useState<'Materi' | 'Kisi-Kisi'>('Materi');
   const [matDesc, setMatDesc] = useState('');
   const [matType, setMatType] = useState<'gdrive' | 'pdf' | 'image' | 'html'>('gdrive');
   const [matUrl, setMatUrl] = useState('');
   const [matHtml, setMatHtml] = useState('');
+  const [matChapters, setMatChapters] = useState<InteractiveChapter[]>([]);
   const [matChapterTitle, setMatChapterTitle] = useState('');
   const [matChapterSummary, setMatChapterSummary] = useState('');
+  const [matChapterPoints, setMatChapterPoints] = useState('');
   const [confirmDeleteMatId, setConfirmDeleteMatId] = useState<string | null>(null);
 
   // Tab 3: Packages & Questions state
   const [selectedPkgId, setSelectedPkgId] = useState<string>(packages[0]?.id || '');
   const [newPkgName, setNewPkgName] = useState('');
   const [newPkgCode, setNewPkgCode] = useState('');
+  const [confirmDeletePkgId, setConfirmDeletePkgId] = useState<string | null>(null);
   const [showManualForm, setShowManualForm] = useState(false);
   const [qType, setQType] = useState<QuestionType>('PG');
   const [qLevel, setQLevel] = useState<CognitiveLevel>('C4');
@@ -126,10 +136,26 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [qOpts, setQOpts] = useState(['', '', '', '', '']);
   const [qCorrectStr, setQCorrectStr] = useState('A');
   const [qExplain, setQExplain] = useState('');
+  const [qSearch, setQSearch] = useState('');
+  const [qTypeFilter, setQTypeFilter] = useState<'ALL' | 'PG' | 'PG_ANALITIS' | 'PGK' | 'BS'>('ALL');
+  const [qDisplayMode, setQDisplayMode] = useState<'full' | 'compact'>('full');
+  const [previewQuestionIdx, setPreviewQuestionIdx] = useState<number | null>(null);
 
   // Tab 4: Results state
   const [searchResult, setSearchResult] = useState('');
   const [confirmClearResults, setConfirmClearResults] = useState(false);
+  const [selectedResultIds, setSelectedResultIds] = useState<string[]>([]);
+  const [confirmDeleteSelected, setConfirmDeleteSelected] = useState(false);
+  const [confirmDeleteResultId, setConfirmDeleteResultId] = useState<string | null>(null);
+  const [editingResultId, setEditingResultId] = useState<string | null>(null);
+  const [editResName, setEditResName] = useState('');
+  const [editResClass, setEditResClass] = useState('');
+  const [editResAbsen, setEditResAbsen] = useState('');
+  const [editResPkgId, setEditResPkgId] = useState('');
+  const [editResCorrect, setEditResCorrect] = useState(0);
+  const [editResTotal, setEditResTotal] = useState(5);
+  const [editResScore, setEditResScore] = useState(0);
+  const [editResDurationSec, setEditResDurationSec] = useState(0);
 
   // Tab 5: Analysis state
   const [analysisPkgId, setAnalysisPkgId] = useState<string>(packages[0]?.id || '');
@@ -184,14 +210,180 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     reader.readAsDataURL(file);
   };
 
-  const handleAddMaterial = (e: React.FormEvent) => {
+  const resetMaterialForm = () => {
+    setEditingMatId(null);
+    setMatTitle('');
+    setMatCategory('Materi');
+    setMatDesc('');
+    setMatType('gdrive');
+    setMatUrl('');
+    setMatHtml('');
+    setMatChapters([]);
+    setMatChapterTitle('');
+    setMatChapterSummary('');
+    setMatChapterPoints('');
+  };
+
+  const handleStartEditMaterial = (mat: StudyMaterial) => {
+    setEditingMatId(mat.id);
+    setMatTitle(mat.title);
+    setMatCategory(mat.category);
+    setMatDesc(mat.description);
+    setMatType(mat.documentType);
+    setMatUrl(mat.documentUrl || '');
+    setMatHtml(mat.htmlContent || '');
+    setMatChapters(mat.chapters.map((c) => ({ ...c, keyPoints: [...c.keyPoints] })));
+    setMatChapterTitle('');
+    setMatChapterSummary('');
+    setMatChapterPoints('');
+    setConfirmDeleteMatId(null);
+  };
+
+  const escapeHtmlInline = (value: string): string =>
+    value
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+
+  const handleConvertMaterialToKisiKisi = (mat: StudyMaterial) => {
+    const cleanBaseTitle = mat.title.replace(/^Kisi-Kisi\s*[:·-]\s*/i, '').trim();
+    const convertedChapters: InteractiveChapter[] =
+      mat.chapters.length > 0
+        ? mat.chapters.map((ch, idx) => ({
+            id: `kk-${Date.now()}-${idx}`,
+            title: ch.title.startsWith('Kisi-Kisi') ? ch.title : `Kisi-Kisi · ${ch.title}`,
+            summary: `Indikator HOTS (C5–C6): Mengevaluasi dan menganalisis konsep pada ${ch.title} — ${ch.summary}`,
+            keyPoints:
+              ch.keyPoints.length > 0
+                ? ch.keyPoints.map((kp, i) =>
+                    kp.startsWith('Indikator') || kp.startsWith('Pemetaan')
+                      ? kp
+                      : `Indikator ${i + 1} (C5–C6): ${kp}`
+                  )
+                : [`Indikator Utama (C5–C6): Menguji pemahaman mendalam atas ${ch.title}.`],
+          }))
+        : [
+            {
+              id: `kk-${Date.now()}-0`,
+              title: `Kisi-Kisi Utama · ${cleanBaseTitle}`,
+              summary: `Pemetaan indikator soal HOTS (C5–C6) berbasis materi: ${mat.description}`,
+              keyPoints: [`Indikator Evaluasi (C5–C6): Analisis studi kasus dari ${cleanBaseTitle}.`],
+            },
+          ];
+
+    const tableRows = convertedChapters
+      .map(
+        (ch, idx) => `<tr>
+      <td><strong>Bagian ${idx + 1}</strong></td>
+      <td>${escapeHtmlInline(ch.title.replace(/^Kisi-Kisi\s*·\s*/i, ''))}</td>
+      <td>${escapeHtmlInline(ch.summary)}</td>
+      <td>C5–C6 (HOTS)</td>
+    </tr>`
+      )
+      .join('\n');
+
+    const generatedHtml = `<h3>Matriks Kisi-Kisi Ujian: ${escapeHtmlInline(cleanBaseTitle)}</h3>
+<p>Kisi-kisi ini diturunkan langsung dari materi <strong>${escapeHtmlInline(mat.title)}</strong> untuk memetakan indikator soal PG, PG Kompleks, Benar/Salah, dan PG Analitis.</p>
+<table>
+  <thead>
+    <tr>
+      <th>No</th>
+      <th>Materi Pokok</th>
+      <th>Indikator Soal HOTS</th>
+      <th>Level Kognitif</th>
+    </tr>
+  </thead>
+  <tbody>
+    ${tableRows}
+  </tbody>
+</table>`;
+
+    const createdKisi: StudyMaterial = {
+      id: `mat-kk-${Date.now()}`,
+      title: `Kisi-Kisi: ${cleanBaseTitle}`,
+      category: 'Kisi-Kisi',
+      description: `Kisi-kisi indikator HOTS (C5–C6) yang diturunkan dari materi "${mat.title}".`,
+      documentType: 'html',
+      htmlContent: generatedHtml,
+      chapters: convertedChapters,
+      createdAt: new Date().toISOString(),
+    };
+
+    onUpdateMaterials([createdKisi, ...materials]);
+    handleStartEditMaterial(createdKisi);
+    onNotify(
+      'success',
+      'Kisi-Kisi Dibuat dari Materi',
+      `${createdKisi.title} siap disesuaikan pada formulir di sebelah kiri.`
+    );
+  };
+
+  const handleAppendDraftChapter = () => {
+    if (!matChapterTitle.trim() || !matChapterSummary.trim()) {
+      onNotify('warning', 'Bab Belum Lengkap', 'Isi judul bab dan ringkasan terlebih dahulu.');
+      return;
+    }
+    const points = matChapterPoints
+      .split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    setMatChapters((prev) => [
+      ...prev,
+      {
+        id: `ch-${Date.now()}-${prev.length}`,
+        title: matChapterTitle.trim(),
+        summary: matChapterSummary.trim(),
+        keyPoints: points,
+      },
+    ]);
+    setMatChapterTitle('');
+    setMatChapterSummary('');
+    setMatChapterPoints('');
+  };
+
+  const handleSaveMaterial = (e: React.FormEvent) => {
     e.preventDefault();
     if (!matTitle.trim()) {
       onNotify('warning', 'Judul Wajib Diisi', 'Masukkan judul materi atau kisi-kisi.');
       return;
     }
     if ((matType === 'gdrive' || matType === 'pdf' || matType === 'image') && !sanitizeUrl(matUrl)) {
-      onNotify('error', 'Tautan / Berkas Tidak Valid', 'Masukkan URL http/https yang valid atau unggah file.');
+      onNotify('error', 'Tautan / Berkas Tidak Valid', 'Masukkan URL http/https, jalur /assets/, atau unggah file.');
+      return;
+    }
+
+    const finalChapters = [...matChapters];
+    if (matChapterTitle.trim() && matChapterSummary.trim()) {
+      finalChapters.push({
+        id: `ch-${Date.now()}`,
+        title: matChapterTitle.trim(),
+        summary: matChapterSummary.trim(),
+        keyPoints: matChapterPoints
+          .split('\n')
+          .map((s) => s.trim())
+          .filter(Boolean),
+      });
+    }
+
+    if (editingMatId) {
+      const updated = materials.map((m) =>
+        m.id === editingMatId
+          ? {
+              ...m,
+              title: matTitle.trim(),
+              category: matCategory,
+              description: matDesc.trim() || 'Materi pembelajaran resmi NusaQuest TKA.',
+              documentType: matType,
+              documentUrl: matType !== 'html' ? matUrl.trim() : undefined,
+              htmlContent: matType === 'html' ? matHtml.trim() : undefined,
+              chapters: finalChapters,
+            }
+          : m
+      );
+      onUpdateMaterials(updated);
+      onNotify('success', 'Perubahan Materi Disimpan', matTitle.trim());
+      resetMaterialForm();
       return;
     }
 
@@ -203,31 +395,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       documentType: matType,
       documentUrl: matType !== 'html' ? matUrl.trim() : undefined,
       htmlContent: matType === 'html' ? matHtml.trim() : undefined,
-      chapters:
-        matChapterTitle.trim() && matChapterSummary.trim()
-          ? [
-              {
-                id: `ch-${Date.now()}`,
-                title: matChapterTitle.trim(),
-                summary: matChapterSummary.trim(),
-                keyPoints: [],
-              },
-            ]
-          : [],
+      chapters: finalChapters,
       createdAt: new Date().toISOString(),
     };
 
     onUpdateMaterials([newMat, ...materials]);
-    setMatTitle('');
-    setMatDesc('');
-    setMatUrl('');
-    setMatHtml('');
-    setMatChapterTitle('');
-    setMatChapterSummary('');
+    resetMaterialForm();
     onNotify('success', 'Materi Ditambahkan', newMat.title);
   };
 
-  const handleImportQuestions = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImportQuestions = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    targetPackageId?: string
+  ) => {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
@@ -236,22 +416,90 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         onNotify('warning', 'File Kosong', 'Tidak ditemukan soal valid pada berkas tersebut.');
         return;
       }
-      const targetPkg = packages.find((p) => p.id === selectedPkgId);
+      const pkgId = targetPackageId || selectedPkgId;
+      const targetPkg = packages.find((p) => p.id === pkgId);
       if (targetPkg) {
         const updated = packages.map((p) =>
           p.id === targetPkg.id ? { ...p, questions: [...p.questions, ...parsed] } : p
         );
         onUpdatePackages(updated);
+        setSelectedPkgId(targetPkg.id);
         onNotify(
           'success',
           'Impor Soal Berhasil',
           `${parsed.length} soal ditambahkan ke ${targetPkg.code}.`
+        );
+      } else {
+        const baseName = file.name.replace(/\.[^.]+$/, '') || 'Paket Impor';
+        const created: ExamPackage = {
+          id: `pkg-${Date.now()}`,
+          code: `IMP-${packages.length + 1}`,
+          name: baseName,
+          description: `Diimpor dari berkas ${file.name} (${parsed.length} butir soal).`,
+          active: true,
+          questions: parsed,
+        };
+        onUpdatePackages([...packages, created]);
+        setSelectedPkgId(created.id);
+        onNotify(
+          'success',
+          'Paket Baru Diimpor',
+          `${created.name} berhasil dibuat dengan ${parsed.length} soal.`
         );
       }
     } catch {
       onNotify('error', 'Gagal Membaca Berkas', 'Pastikan format Excel/CSV/JSON sesuai template.');
     } finally {
       e.target.value = '';
+    }
+  };
+
+  const handleImportAsNewPackage = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const parsed = await parseImportedQuestionsFile(file);
+      if (parsed.length === 0) {
+        onNotify('warning', 'File Kosong', 'Tidak ditemukan soal valid pada berkas tersebut.');
+        return;
+      }
+      const baseName = file.name.replace(/\.[^.]+$/, '') || `Paket Impor ${packages.length + 1}`;
+      const created: ExamPackage = {
+        id: `pkg-${Date.now()}`,
+        code: `PKT-${packages.length + 1}`,
+        name: baseName,
+        description: `Diimpor dari ${file.name} (${parsed.length} butir soal).`,
+        active: true,
+        questions: parsed,
+      };
+      onUpdatePackages([...packages, created]);
+      setSelectedPkgId(created.id);
+      onNotify(
+        'success',
+        'Paket Baru Diimpor',
+        `${parsed.length} soal dimuat ke ${created.code}.`
+      );
+    } catch {
+      onNotify('error', 'Gagal Membaca Berkas', 'Pastikan format Excel/CSV/JSON sesuai template.');
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const handleDeletePackage = (pkgId: string) => {
+    const target = packages.find((p) => p.id === pkgId);
+    const remaining = packages.filter((p) => p.id !== pkgId);
+    onUpdatePackages(remaining);
+    setConfirmDeletePkgId(null);
+    if (selectedPkgId === pkgId) {
+      setSelectedPkgId(remaining[0]?.id || '');
+    }
+    if (analysisPkgId === pkgId) {
+      setAnalysisPkgId(remaining[0]?.id || '');
+    }
+    setPreviewQuestionIdx(null);
+    if (target) {
+      onNotify('info', 'Paket Soal Dihapus', `${target.code} — ${target.name}`);
     }
   };
 
@@ -408,8 +656,81 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     (r) =>
       r.studentName.toLowerCase().includes(searchResult.toLowerCase()) ||
       r.className.toLowerCase().includes(searchResult.toLowerCase()) ||
-      r.packageName.toLowerCase().includes(searchResult.toLowerCase())
+      r.packageName.toLowerCase().includes(searchResult.toLowerCase()) ||
+      r.absen.toLowerCase().includes(searchResult.toLowerCase())
   );
+
+  const exportTargetResults =
+    selectedResultIds.length > 0
+      ? filteredResults.filter((r) => selectedResultIds.includes(r.id))
+      : filteredResults;
+
+  const allFilteredSelected =
+    filteredResults.length > 0 && filteredResults.every((r) => selectedResultIds.includes(r.id));
+
+  const toggleSelectAllResults = () => {
+    if (allFilteredSelected) {
+      setSelectedResultIds([]);
+    } else {
+      setSelectedResultIds(filteredResults.map((r) => r.id));
+    }
+  };
+
+  const toggleSelectResult = (id: string) => {
+    setSelectedResultIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const handleOpenEditResult = (res: StudentResult) => {
+    setEditingResultId(res.id);
+    setEditResName(res.studentName);
+    setEditResClass(res.className);
+    setEditResAbsen(res.absen);
+    setEditResPkgId(res.packageId);
+    setEditResCorrect(res.correctCount);
+    setEditResTotal(res.totalQuestions);
+    setEditResScore(res.score);
+    setEditResDurationSec(res.durationSeconds);
+  };
+
+  const handleSaveEditedResult = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingResultId) return;
+    if (!editResName.trim() || !editResClass.trim() || !editResAbsen.trim()) {
+      onNotify('warning', 'Data Belum Lengkap', 'Nama siswa, kelas, dan nomor absen wajib diisi.');
+      return;
+    }
+
+    const safeTotal = Math.max(1, Number(editResTotal) || 1);
+    const safeCorrect = Math.max(0, Math.min(safeTotal, Number(editResCorrect) || 0));
+    const safeScore = Math.max(0, Math.min(100, Number(editResScore) || 0));
+    const safeDuration = Math.max(0, Number(editResDurationSec) || 0);
+    const chosenPkg = packages.find((p) => p.id === editResPkgId);
+
+    const updated = results.map((r) =>
+      r.id === editingResultId
+        ? {
+            ...r,
+            studentName: editResName.trim(),
+            className: editResClass.trim(),
+            absen: editResAbsen.trim(),
+            packageId: chosenPkg ? chosenPkg.id : r.packageId,
+            packageName: chosenPkg ? chosenPkg.name : r.packageName,
+            correctCount: safeCorrect,
+            totalQuestions: safeTotal,
+            wrongCount: Math.max(0, safeTotal - safeCorrect),
+            score: safeScore,
+            status: (safeScore >= settings.kkm ? 'TUNTAS' : 'REMEDIAL') as StudentResult['status'],
+            durationSeconds: safeDuration,
+          }
+        : r
+    );
+
+    onUpdateResults(updated);
+    setEditingResultId(null);
+    onNotify('success', 'Data Rekap Diperbarui', editResName.trim());
+  };
 
   const selectedPkg = packages.find((p) => p.id === selectedPkgId) || packages[0];
   const analysisPkg = packages.find((p) => p.id === analysisPkgId) || packages[0];
@@ -645,10 +966,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         {activeTab === 'materials' && (
           <div className="grid lg:grid-cols-5 gap-6">
             <form
-              onSubmit={handleAddMaterial}
+              onSubmit={handleSaveMaterial}
               className="lg:col-span-2 bg-white rounded-2xl border border-[#1B4332]/15 p-6 space-y-4 h-fit"
             >
-              <h2 className="font-display text-xl font-bold">Tambah Materi / Kisi-Kisi</h2>
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-display text-xl font-bold">
+                  {editingMatId ? 'Edit Materi / Kisi-Kisi' : 'Tambah Materi / Kisi-Kisi'}
+                </h2>
+                {editingMatId && (
+                  <button
+                    type="button"
+                    onClick={resetMaterialForm}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-[#FDF6E3] text-[#1B4332] border border-[#1B4332]/15 hover:bg-[#E9F5DB]"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    Batal
+                  </button>
+                )}
+              </div>
 
               <div>
                 <label className="block text-xs font-semibold mb-1">Kategori</label>
@@ -735,92 +1070,224 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </div>
               )}
 
-              <div className="pt-2 border-t border-[#1B4332]/10 space-y-2">
-                <p className="text-xs font-bold text-[#2D6A4F]">Bab Sajian Interaktif (Opsional)</p>
-                <input
-                  type="text"
-                  value={matChapterTitle}
-                  onChange={(e) => setMatChapterTitle(e.target.value)}
-                  placeholder="Judul Bab (mis. Bab 1: Konsep Dasar)"
-                  className="w-full px-3 py-2 rounded-xl border border-[#1B4332]/20 text-sm"
-                />
-                <textarea
-                  rows={2}
-                  value={matChapterSummary}
-                  onChange={(e) => setMatChapterSummary(e.target.value)}
-                  placeholder="Ringkasan materi untuk tampilan akordeon..."
-                  className="w-full px-3 py-2 rounded-xl border border-[#1B4332]/20 text-sm"
-                />
+              {/* Daftar Bab Sajian Interaktif yang sudah ada / sedang diedit */}
+              <div className="pt-3 border-t border-[#1B4332]/10 space-y-3">
+                <div className="flex items-center justify-between">
+                  <p className="text-xs font-bold text-[#2D6A4F]">
+                    Bab Sajian Interaktif ({matChapters.length})
+                  </p>
+                </div>
+
+                {matChapters.length > 0 && (
+                  <div className="space-y-2.5 max-h-64 overflow-y-auto pr-1">
+                    {matChapters.map((ch, idx) => (
+                      <div
+                        key={ch.id}
+                        className="p-3 rounded-xl bg-[#FDF6E3]/70 border border-[#1B4332]/15 space-y-2"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-bold text-[#D97706]">Bab #{idx + 1}</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setMatChapters((prev) => prev.filter((item) => item.id !== ch.id))
+                            }
+                            aria-label={`Hapus bab ${ch.title}`}
+                            className="p-1 rounded text-red-700 hover:bg-red-100"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                        <input
+                          type="text"
+                          value={ch.title}
+                          onChange={(e) =>
+                            setMatChapters((prev) =>
+                              prev.map((item) =>
+                                item.id === ch.id ? { ...item, title: e.target.value } : item
+                              )
+                            )
+                          }
+                          placeholder="Judul Bab"
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[#1B4332]/20 text-xs font-semibold"
+                        />
+                        <textarea
+                          rows={2}
+                          value={ch.summary}
+                          onChange={(e) =>
+                            setMatChapters((prev) =>
+                              prev.map((item) =>
+                                item.id === ch.id ? { ...item, summary: e.target.value } : item
+                              )
+                            )
+                          }
+                          placeholder="Ringkasan bab"
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[#1B4332]/20 text-xs"
+                        />
+                        <textarea
+                          rows={2}
+                          value={ch.keyPoints.join('\n')}
+                          onChange={(e) =>
+                            setMatChapters((prev) =>
+                              prev.map((item) =>
+                                item.id === ch.id
+                                  ? {
+                                      ...item,
+                                      keyPoints: e.target.value.split('\n').filter((line) => line.trim().length > 0),
+                                    }
+                                  : item
+                              )
+                            )
+                          }
+                          placeholder="Poin penting (satu poin per baris)"
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[#1B4332]/20 text-xs"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="space-y-2 bg-[#E9F5DB]/40 p-3 rounded-xl border border-[#1B4332]/10">
+                  <p className="text-[11px] font-bold text-[#1B4332]">+ Tambah Bab Baru (Opsional)</p>
+                  <input
+                    type="text"
+                    value={matChapterTitle}
+                    onChange={(e) => setMatChapterTitle(e.target.value)}
+                    placeholder="Judul Bab (mis. Bab 1: Konsep Dasar)"
+                    className="w-full px-3 py-1.5 rounded-lg bg-white border border-[#1B4332]/20 text-xs"
+                  />
+                  <textarea
+                    rows={2}
+                    value={matChapterSummary}
+                    onChange={(e) => setMatChapterSummary(e.target.value)}
+                    placeholder="Ringkasan materi untuk tampilan akordeon..."
+                    className="w-full px-3 py-1.5 rounded-lg bg-white border border-[#1B4332]/20 text-xs"
+                  />
+                  <textarea
+                    rows={2}
+                    value={matChapterPoints}
+                    onChange={(e) => setMatChapterPoints(e.target.value)}
+                    placeholder="Poin penting (opsional, pisahkan dengan baris baru)..."
+                    className="w-full px-3 py-1.5 rounded-lg bg-white border border-[#1B4332]/20 text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAppendDraftChapter}
+                    className="px-3 py-1.5 rounded-lg bg-white border border-[#1B4332]/20 text-xs font-semibold text-[#1B4332] hover:bg-[#E9F5DB]"
+                  >
+                    + Sisipkan ke Daftar Bab
+                  </button>
+                </div>
               </div>
 
-              <button
-                type="submit"
-                className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-xl bg-[#1B4332] hover:bg-[#143326] text-[#FDF6E3] text-sm font-bold transition-colors"
-              >
-                <Plus className="w-4 h-4" />
-                Simpan Materi
-              </button>
+              <div className="flex items-center gap-2 pt-1">
+                <button
+                  type="submit"
+                  className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 rounded-xl bg-[#1B4332] hover:bg-[#143326] text-[#FDF6E3] text-sm font-bold transition-colors"
+                >
+                  {editingMatId ? <CheckCircle2 className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+                  {editingMatId ? 'Simpan Perubahan' : 'Simpan Materi'}
+                </button>
+                {editingMatId && (
+                  <button
+                    type="button"
+                    onClick={resetMaterialForm}
+                    className="px-4 py-2.5 rounded-xl bg-white border border-[#1B4332]/20 text-sm font-semibold text-[#1B4332] hover:bg-[#FDF6E3]"
+                  >
+                    Batal
+                  </button>
+                )}
+              </div>
             </form>
 
             <div className="lg:col-span-3 space-y-3">
               <h2 className="font-display text-xl font-bold">Daftar Materi & Kisi-Kisi ({materials.length})</h2>
-              {materials.map((mat) => (
-                <div
-                  key={mat.id}
-                  className="bg-white rounded-2xl border border-[#1B4332]/15 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-                >
-                  <div className="min-w-0">
-                    <p className="text-xs font-semibold text-[#D97706]">
-                      {mat.category} · Tipe {mat.documentType.toUpperCase()} · {mat.chapters.length} Bab
-                    </p>
-                    <h3 className="font-display text-lg font-bold truncate">{mat.title}</h3>
-                    <p className="text-xs text-[#1B4332]/75 line-clamp-2 mt-1">{mat.description}</p>
-                  </div>
+              {materials.map((mat) => {
+                const isEditing = editingMatId === mat.id;
+                return (
+                  <div
+                    key={mat.id}
+                    className={`rounded-2xl border p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-colors ${
+                      isEditing
+                        ? 'bg-[#FFFBEB] border-[#F59E0B]'
+                        : 'bg-white border-[#1B4332]/15'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-[#D97706]">
+                        {mat.category} · Tipe {mat.documentType.toUpperCase()} · {mat.chapters.length} Bab
+                        {isEditing ? ' · Sedang Diedit' : ''}
+                      </p>
+                      <h3 className="font-display text-lg font-bold truncate">{mat.title}</h3>
+                      <p className="text-xs text-[#1B4332]/75 line-clamp-2 mt-1">{mat.description}</p>
+                    </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => onPreviewMaterial(mat.id)}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-[#E9F5DB] hover:bg-[#D8F3DC] text-[#1B4332]"
-                    >
-                      <Eye className="w-3.5 h-3.5" />
-                      Pratinjau
-                    </button>
-
-                    {confirmDeleteMatId === mat.id ? (
-                      <div className="flex items-center gap-1">
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {mat.category === 'Materi' && (
                         <button
                           type="button"
-                          onClick={() => {
-                            onUpdateMaterials(materials.filter((m) => m.id !== mat.id));
-                            setConfirmDeleteMatId(null);
-                            onNotify('info', 'Materi Dihapus', mat.title);
-                          }}
-                          className="px-2.5 py-2 rounded-xl text-xs font-bold bg-red-600 text-white"
+                          onClick={() => handleConvertMaterialToKisiKisi(mat)}
+                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-[#1B4332] hover:bg-[#143326] text-[#FDF6E3]"
                         >
-                          Ya, Hapus
+                          <Layers className="w-3.5 h-3.5" />
+                          Jadikan Kisi-Kisi
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteMatId(null)}
-                          className="px-2.5 py-2 rounded-xl text-xs font-semibold bg-gray-100 text-gray-700"
-                        >
-                          Batal
-                        </button>
-                      </div>
-                    ) : (
+                      )}
+
                       <button
                         type="button"
-                        onClick={() => setConfirmDeleteMatId(mat.id)}
-                        aria-label={`Hapus ${mat.title}`}
-                        className="p-2 rounded-xl text-red-700 bg-red-50 hover:bg-red-100"
+                        onClick={() => handleStartEditMaterial(mat)}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-[#FEF3C7] hover:bg-[#FDE68A] text-[#78350F]"
                       >
-                        <Trash2 className="w-4 h-4" />
+                        <Pencil className="w-3.5 h-3.5" />
+                        Edit
                       </button>
-                    )}
+
+                      <button
+                        type="button"
+                        onClick={() => onPreviewMaterial(mat.id)}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-[#E9F5DB] hover:bg-[#D8F3DC] text-[#1B4332]"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        Pratinjau
+                      </button>
+
+                      {confirmDeleteMatId === mat.id ? (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onUpdateMaterials(materials.filter((m) => m.id !== mat.id));
+                              if (editingMatId === mat.id) resetMaterialForm();
+                              setConfirmDeleteMatId(null);
+                              onNotify('info', 'Materi Dihapus', mat.title);
+                            }}
+                            className="px-2.5 py-2 rounded-xl text-xs font-bold bg-red-600 text-white"
+                          >
+                            Ya, Hapus
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteMatId(null)}
+                            className="px-2.5 py-2 rounded-xl text-xs font-semibold bg-gray-100 text-gray-700"
+                          >
+                            Batal
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteMatId(mat.id)}
+                          aria-label={`Hapus ${mat.title}`}
+                          className="p-2 rounded-xl text-red-700 bg-red-50 hover:bg-red-100"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}
@@ -879,50 +1346,169 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <div className="grid lg:grid-cols-3 gap-6">
               {/* Package List & New Package */}
               <div className="space-y-4">
-                <div className="bg-white rounded-2xl border border-[#1B4332]/15 p-5 space-y-3">
-                  <h3 className="font-display text-lg font-bold">Daftar Paket Soal</h3>
-                  <div className="space-y-2.5">
-                    {packages.map((pkg) => {
-                      const isSel = pkg.id === selectedPkg?.id;
-                      return (
-                        <div
-                          key={pkg.id}
-                          className={`p-3.5 rounded-xl border transition-all cursor-pointer ${
-                            isSel
-                              ? 'bg-[#1B4332] text-[#FDF6E3] border-[#1B4332]'
-                              : 'bg-[#FDF6E3]/50 text-[#1B4332] border-[#1B4332]/15 hover:bg-[#E9F5DB]/50'
-                          }`}
-                          onClick={() => setSelectedPkgId(pkg.id)}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-bold">{pkg.code}</span>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onUpdatePackages(
-                                  packages.map((p) =>
-                                    p.id === pkg.id ? { ...p, active: !p.active } : p
-                                  )
-                                );
-                              }}
-                              className={`px-2 py-0.5 rounded text-[11px] font-bold ${
-                                pkg.active
-                                  ? 'bg-emerald-500 text-white'
-                                  : 'bg-gray-300 text-gray-700'
-                              }`}
-                            >
-                              {pkg.active ? 'Aktif' : 'Nonaktif'}
-                            </button>
-                          </div>
-                          <p className="font-semibold text-sm mt-1">{pkg.name}</p>
-                          <p className={`text-xs mt-0.5 ${isSel ? 'text-[#FDE68A]' : 'text-[#1B4332]/70'}`}>
-                            {pkg.questions.length} Butir Soal
-                          </p>
-                        </div>
-                      );
-                    })}
+                <div className="bg-white rounded-2xl border border-[#1B4332]/15 p-5 space-y-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="font-display text-lg font-bold">Daftar Paket Soal</h3>
+                    <span className="text-xs font-semibold text-[#1B4332]/65">
+                      {packages.length} Paket
+                    </span>
                   </div>
+
+                  {/* Quick Package Toolbar: Template & Impor Paket Baru */}
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={downloadExcelTemplate}
+                      className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl bg-[#E9F5DB] hover:bg-[#D8F3DC] text-[#1B4332] text-xs font-bold transition-colors"
+                    >
+                      <Download className="w-3.5 h-3.5 shrink-0" />
+                      Template Excel
+                    </button>
+                    <label className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl bg-[#1B4332] hover:bg-[#143326] text-[#FDF6E3] text-xs font-bold cursor-pointer transition-colors">
+                      <Upload className="w-3.5 h-3.5 shrink-0" />
+                      Impor Paket
+                      <input
+                        type="file"
+                        accept=".xlsx,.xls,.csv,.json"
+                        onChange={handleImportAsNewPackage}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
+
+                  {packages.length === 0 ? (
+                    <div className="p-4 rounded-xl bg-[#FDF6E3]/70 border border-[#1B4332]/10 text-xs text-[#1B4332]/75 text-center">
+                      Belum ada paket soal. Buat paket baru di bawah atau impor file Excel/CSV/JSON.
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5 max-h-[620px] overflow-y-auto pr-1">
+                      {packages.map((pkg) => {
+                        const isSel = pkg.id === selectedPkg?.id;
+                        return (
+                          <div
+                            key={pkg.id}
+                            className={`p-3.5 rounded-xl border transition-all cursor-pointer space-y-2 ${
+                              isSel
+                                ? 'bg-[#1B4332] text-[#FDF6E3] border-[#1B4332]'
+                                : 'bg-[#FDF6E3]/50 text-[#1B4332] border-[#1B4332]/15 hover:bg-[#E9F5DB]/50'
+                            }`}
+                            onClick={() => {
+                              setSelectedPkgId(pkg.id);
+                              setPreviewQuestionIdx(null);
+                            }}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-bold">{pkg.code}</span>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onUpdatePackages(
+                                    packages.map((p) =>
+                                      p.id === pkg.id ? { ...p, active: !p.active } : p
+                                    )
+                                  );
+                                }}
+                                className={`px-2 py-0.5 rounded text-[11px] font-bold ${
+                                  pkg.active
+                                    ? 'bg-emerald-500 text-white'
+                                    : 'bg-gray-300 text-gray-700'
+                                }`}
+                              >
+                                {pkg.active ? 'Aktif' : 'Nonaktif'}
+                              </button>
+                            </div>
+
+                            <div>
+                              <p className="font-semibold text-sm">{pkg.name}</p>
+                              <p className={`text-xs mt-0.5 ${isSel ? 'text-[#FDE68A]' : 'text-[#1B4332]/70'}`}>
+                                {pkg.questions.length} Butir Soal
+                              </p>
+                              <p className={`text-[11px] mt-0.5 ${isSel ? 'text-[#FDF6E3]/80' : 'text-[#1B4332]/60'}`}>
+                                {pkg.questions.filter((q) => q.type === 'PG' && !q.isAnalyticalEssay).length} PG ·{' '}
+                                {pkg.questions.filter((q) => q.isAnalyticalEssay).length} PG Analitis ·{' '}
+                                {pkg.questions.filter((q) => q.type === 'PGK').length} PGK ·{' '}
+                                {pkg.questions.filter((q) => q.type === 'BS').length} BS
+                              </p>
+                            </div>
+
+                            {/* Action Row Directly on Package Card: Ekspor, Impor, Hapus */}
+                            <div
+                              className={`flex flex-wrap items-center gap-1.5 pt-2 border-t ${
+                                isSel ? 'border-white/15' : 'border-[#1B4332]/10'
+                              }`}
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => exportPackageToExcel(pkg)}
+                                title={`Ekspor ${pkg.code} ke Excel`}
+                                className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold transition-colors ${
+                                  isSel
+                                    ? 'bg-white/15 hover:bg-white/25 text-[#FDF6E3]'
+                                    : 'bg-white hover:bg-[#E9F5DB] text-[#1B4332] border border-[#1B4332]/15'
+                                }`}
+                              >
+                                <Download className="w-3 h-3" />
+                                Ekspor
+                              </button>
+
+                              <label
+                                title={`Impor soal ke ${pkg.code}`}
+                                className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
+                                  isSel
+                                    ? 'bg-white/15 hover:bg-white/25 text-[#FDF6E3]'
+                                    : 'bg-white hover:bg-[#E9F5DB] text-[#1B4332] border border-[#1B4332]/15'
+                                }`}
+                              >
+                                <Upload className="w-3 h-3" />
+                                Impor
+                                <input
+                                  type="file"
+                                  accept=".xlsx,.xls,.csv,.json"
+                                  onChange={(e) => handleImportQuestions(e, pkg.id)}
+                                  className="hidden"
+                                />
+                              </label>
+
+                              {confirmDeletePkgId === pkg.id ? (
+                                <div className="flex items-center gap-1 ml-auto">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeletePackage(pkg.id)}
+                                    className="px-2 py-1 rounded-lg text-[11px] font-bold bg-red-600 hover:bg-red-700 text-white"
+                                  >
+                                    Ya, Hapus
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeletePkgId(null)}
+                                    className="px-2 py-1 rounded-lg text-[11px] font-semibold bg-gray-200 text-gray-800"
+                                  >
+                                    Batal
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeletePkgId(pkg.id)}
+                                  title={`Hapus ${pkg.code}`}
+                                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold ml-auto transition-colors ${
+                                    isSel
+                                      ? 'bg-red-500/80 hover:bg-red-500 text-white'
+                                      : 'bg-red-50 hover:bg-red-100 text-red-700'
+                                  }`}
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                  Hapus
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
 
                 <form
@@ -935,7 +1521,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     required
                     value={newPkgCode}
                     onChange={(e) => setNewPkgCode(e.target.value)}
-                    placeholder="Kode Paket (mis. PKT-D)"
+                    placeholder="Kode Paket (mis. PKT-5)"
                     className="w-full px-3 py-2 rounded-xl border border-[#1B4332]/20 text-sm"
                   />
                   <input
@@ -955,7 +1541,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </form>
               </div>
 
-              {/* Selected Package Details & Import/Manual */}
+              {/* Selected Package Details & Authentic Live Question Display */}
               <div className="lg:col-span-2 bg-white rounded-2xl border border-[#1B4332]/15 p-6 space-y-5">
                 {selectedPkg ? (
                   <>
@@ -963,6 +1549,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       <div>
                         <p className="text-xs font-bold text-[#D97706]">{selectedPkg.code}</p>
                         <h3 className="font-display text-xl font-bold">{selectedPkg.name}</h3>
+                        <p className="text-xs text-[#1B4332]/70 mt-0.5">{selectedPkg.description}</p>
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2">
@@ -972,7 +1559,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           <input
                             type="file"
                             accept=".xlsx,.xls,.csv,.json"
-                            onChange={handleImportQuestions}
+                            onChange={(e) => handleImportQuestions(e, selectedPkg.id)}
                             className="hidden"
                           />
                         </label>
@@ -1114,37 +1701,258 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       </form>
                     )}
 
-                    <div className="space-y-2.5 max-h-[460px] overflow-y-auto pr-1">
-                      {selectedPkg.questions.map((q, idx) => (
-                        <div
-                          key={q.id}
-                          className="p-4 rounded-xl bg-[#FDF6E3]/50 border border-[#1B4332]/10 flex items-start justify-between gap-3"
-                        >
-                          <div className="space-y-1">
-                            <p className="text-xs font-semibold text-[#D97706]">
-                              No. {idx + 1} · {q.type} · {q.cognitiveLevel} · {q.topic}
-                            </p>
-                            <p className="text-sm font-medium text-[#1B4332]">{q.question}</p>
-                          </div>
+                    {/* Filter, Search & View Mode Controls for Live Question View */}
+                    <div className="flex flex-wrap items-center justify-between gap-3 bg-[#FDF6E3]/60 border border-[#1B4332]/10 rounded-xl p-3">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {[
+                          { id: 'ALL', label: 'Semua' },
+                          { id: 'PG', label: 'PG' },
+                          { id: 'PG_ANALITIS', label: 'PG Analitis' },
+                          { id: 'PGK', label: 'PGK' },
+                          { id: 'BS', label: 'Benar-Salah' },
+                        ].map((f) => (
+                          <button
+                            key={f.id}
+                            type="button"
+                            onClick={() =>
+                              setQTypeFilter(f.id as 'ALL' | 'PG' | 'PG_ANALITIS' | 'PGK' | 'BS')
+                            }
+                            className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-colors ${
+                              qTypeFilter === f.id
+                                ? 'bg-[#1B4332] text-[#FDF6E3]'
+                                : 'bg-white text-[#1B4332]/80 border border-[#1B4332]/15 hover:bg-[#E9F5DB]'
+                            }`}
+                          >
+                            {f.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input
+                          type="text"
+                          value={qSearch}
+                          onChange={(e) => setQSearch(e.target.value)}
+                          placeholder="Cari stimulus / soal / topik..."
+                          className="px-3 py-1.5 rounded-lg bg-white border border-[#1B4332]/20 text-xs w-48"
+                        />
+                        <div className="inline-flex rounded-lg bg-white border border-[#1B4332]/15 p-0.5">
                           <button
                             type="button"
-                            onClick={() => {
-                              onUpdatePackages(
-                                packages.map((p) =>
-                                  p.id === selectedPkg.id
-                                    ? { ...p, questions: p.questions.filter((item) => item.id !== q.id) }
-                                    : p
-                                )
-                              );
-                              onNotify('info', 'Butir Soal Dihapus');
-                            }}
-                            aria-label="Hapus butir soal"
-                            className="p-1.5 rounded-lg text-red-700 hover:bg-red-50 shrink-0"
+                            onClick={() => setQDisplayMode('full')}
+                            className={`px-2.5 py-1 rounded-md text-xs font-bold transition-colors ${
+                              qDisplayMode === 'full'
+                                ? 'bg-[#F59E0B] text-[#1B4332]'
+                                : 'text-[#1B4332]/70'
+                            }`}
                           >
-                            <Trash2 className="w-4 h-4" />
+                            Tampilan Nyata
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setQDisplayMode('compact')}
+                            className={`px-2.5 py-1 rounded-md text-xs font-bold transition-colors ${
+                              qDisplayMode === 'compact'
+                                ? 'bg-[#F59E0B] text-[#1B4332]'
+                                : 'text-[#1B4332]/70'
+                            }`}
+                          >
+                            Ringkas
                           </button>
                         </div>
-                      ))}
+                      </div>
+                    </div>
+
+                    {/* Question Cards */}
+                    <div className="space-y-4 max-h-[680px] overflow-y-auto pr-1">
+                      {selectedPkg.questions
+                        .map((q, origIdx) => ({ q, origIdx }))
+                        .filter(({ q }) => {
+                          if (qTypeFilter === 'PG' && !(q.type === 'PG' && !q.isAnalyticalEssay)) return false;
+                          if (qTypeFilter === 'PG_ANALITIS' && !q.isAnalyticalEssay) return false;
+                          if (qTypeFilter === 'PGK' && q.type !== 'PGK') return false;
+                          if (qTypeFilter === 'BS' && q.type !== 'BS') return false;
+                          if (qSearch.trim()) {
+                            const needle = qSearch.trim().toLowerCase();
+                            return (
+                              q.question.toLowerCase().includes(needle) ||
+                              q.stimulus.toLowerCase().includes(needle) ||
+                              q.topic.toLowerCase().includes(needle)
+                            );
+                          }
+                          return true;
+                        })
+                        .map(({ q, origIdx }) => {
+                          const letters = ['A', 'B', 'C', 'D', 'E'];
+                          const typeTag = q.isAnalyticalEssay
+                            ? 'PG Analitis (Paragraf)'
+                            : q.type === 'BS' && q.bsStatements?.length
+                              ? `Benar / Salah (${q.bsStatements.length} Pernyataan)`
+                              : q.type === 'PGK'
+                                ? 'Pilihan Ganda Kompleks'
+                                : q.type === 'BS'
+                                  ? 'Benar / Salah'
+                                  : 'Pilihan Ganda';
+                          const isMultiBs =
+                            q.type === 'BS' && Array.isArray(q.bsStatements) && q.bsStatements.length > 0;
+
+                          return (
+                            <article
+                              key={q.id}
+                              className="p-4 sm:p-5 rounded-2xl bg-[#FDF6E3]/55 border border-[#1B4332]/15 space-y-3"
+                            >
+                              {/* Top Bar of Question Card */}
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="px-2.5 py-0.5 rounded-lg bg-[#1B4332] text-[#FDF6E3] text-xs font-bold">
+                                    No. {origIdx + 1}
+                                  </span>
+                                  <span className="px-2.5 py-0.5 rounded-lg bg-[#FEF3C7] border border-[#F59E0B]/40 text-[#92400E] text-xs font-bold">
+                                    {typeTag}
+                                  </span>
+                                  <span className="px-2 py-0.5 rounded-lg bg-white border border-[#1B4332]/15 text-xs font-bold text-[#1B4332]">
+                                    {q.cognitiveLevel}
+                                  </span>
+                                  <span className="text-xs font-semibold text-[#1B4332]/75">
+                                    {q.topic}
+                                  </span>
+                                </div>
+
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => setPreviewQuestionIdx(origIdx)}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#E9F5DB] hover:bg-[#D8F3DC] text-[#1B4332] text-xs font-bold"
+                                  >
+                                    <Eye className="w-3.5 h-3.5" />
+                                    Uji Pratinjau
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      onUpdatePackages(
+                                        packages.map((p) =>
+                                          p.id === selectedPkg.id
+                                            ? {
+                                                ...p,
+                                                questions: p.questions.filter((item) => item.id !== q.id),
+                                              }
+                                            : p
+                                        )
+                                      );
+                                      onNotify('info', 'Butir Soal Dihapus');
+                                    }}
+                                    aria-label="Hapus butir soal"
+                                    className="p-1.5 rounded-lg text-red-700 hover:bg-red-100"
+                                  >
+                                    <Trash2 className="w-4 h-4" />
+                                  </button>
+                                </div>
+                              </div>
+
+                              {/* Stimulus + Pertanyaan */}
+                              {qDisplayMode === 'full' && q.stimulus && (
+                                <div className="bg-white rounded-xl border border-[#1B4332]/10 p-3.5 text-xs sm:text-sm text-[#1B4332]/85 leading-relaxed">
+                                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#D97706] mb-1">
+                                    Stimulus
+                                  </p>
+                                  <p>{q.stimulus}</p>
+                                </div>
+                              )}
+
+                              <p className="text-sm sm:text-base font-semibold text-[#1B4332] leading-relaxed">
+                                {q.question}
+                              </p>
+
+                              {/* Full Real Options / BS Table in Tampilan Nyata */}
+                              {qDisplayMode === 'full' && (
+                                <>
+                                  {isMultiBs && q.bsStatements ? (
+                                    <div className="bg-white rounded-xl border border-[#1B4332]/15 overflow-hidden text-xs sm:text-sm">
+                                      <table className="w-full text-left border-collapse">
+                                        <thead>
+                                          <tr className="bg-[#1B4332]/5 border-b border-[#1B4332]/15 font-bold text-[#1B4332]">
+                                            <th className="py-2 px-3 w-10 text-center">No</th>
+                                            <th className="py-2 px-3">Pernyataan</th>
+                                            <th className="py-2 px-3 w-28 text-center">Kunci</th>
+                                          </tr>
+                                        </thead>
+                                        <tbody className="divide-y divide-[#1B4332]/10">
+                                          {q.bsStatements.map((st, sIdx) => (
+                                            <tr key={sIdx}>
+                                              <td className="py-2 px-3 text-center font-bold">{sIdx + 1}</td>
+                                              <td className="py-2 px-3 text-[#1B4332]">{st.text}</td>
+                                              <td className="py-2 px-3 text-center">
+                                                <span
+                                                  className={`inline-block px-2 py-0.5 rounded text-xs font-bold ${
+                                                    st.isTrue
+                                                      ? 'bg-emerald-100 text-emerald-800'
+                                                      : 'bg-red-100 text-red-800'
+                                                  }`}
+                                                >
+                                                  {st.isTrue ? 'Benar' : 'Salah'}
+                                                </span>
+                                              </td>
+                                            </tr>
+                                          ))}
+                                        </tbody>
+                                      </table>
+                                    </div>
+                                  ) : (
+                                    <div className="space-y-2">
+                                      {q.options.map((opt, oIdx) => {
+                                        const isKey = q.correctIndices.includes(oIdx);
+                                        return (
+                                          <div
+                                            key={oIdx}
+                                            className={`px-3.5 py-2.5 rounded-xl border flex items-start gap-2.5 text-xs sm:text-sm ${
+                                              isKey
+                                                ? 'bg-emerald-50 border-emerald-500 text-emerald-950'
+                                                : 'bg-white border-[#1B4332]/10 text-[#1B4332]'
+                                            }`}
+                                          >
+                                            <span
+                                              className={`w-6 h-6 rounded-md text-xs font-bold flex items-center justify-center shrink-0 mt-0.5 ${
+                                                isKey
+                                                  ? 'bg-emerald-600 text-white'
+                                                  : 'bg-[#FDF6E3] text-[#1B4332] border border-[#1B4332]/20'
+                                              }`}
+                                            >
+                                              {q.type === 'BS'
+                                                ? oIdx === 0
+                                                  ? 'B'
+                                                  : 'S'
+                                                : letters[oIdx] || oIdx + 1}
+                                            </span>
+                                            <span
+                                              className={`flex-1 leading-relaxed ${
+                                                q.isAnalyticalEssay ? 'whitespace-pre-line text-justify' : ''
+                                              }`}
+                                            >
+                                              {opt}
+                                            </span>
+                                            {isKey && (
+                                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-600 text-white text-[11px] font-bold shrink-0">
+                                                <CheckCircle2 className="w-3 h-3" />
+                                                Kunci
+                                              </span>
+                                            )}
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
+                                  )}
+
+                                  {q.explanation && (
+                                    <div className="bg-[#FFFBEB] border border-[#F59E0B]/30 rounded-xl p-3 text-xs text-[#78350F] leading-relaxed">
+                                      <strong>Pembahasan:</strong> {q.explanation}
+                                    </div>
+                                  )}
+                                </>
+                              )}
+                            </article>
+                          );
+                        })}
                     </div>
                   </>
                 ) : (
@@ -1161,7 +1969,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-4 no-print">
               <div>
                 <h2 className="font-display text-xl font-bold">Rekap Hasil Peserta (KKM {settings.kkm})</h2>
-                <p className="text-xs text-[#1B4332]/75">Total {results.length} riwayat pengerjaan tercatat.</p>
+                <p className="text-xs text-[#1B4332]/75">
+                  Total {results.length} riwayat tercatat
+                  {selectedResultIds.length > 0 ? ` · ${selectedResultIds.length} data dipilih` : ''}.
+                </p>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -1169,26 +1980,26 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   type="text"
                   value={searchResult}
                   onChange={(e) => setSearchResult(e.target.value)}
-                  placeholder="Cari nama / kelas / paket..."
+                  placeholder="Cari nama / kelas / absen..."
                   className="px-3 py-2 rounded-xl border border-[#1B4332]/20 text-xs w-48"
                 />
                 <button
                   type="button"
-                  onClick={() => exportResultsToExcel(filteredResults)}
+                  onClick={() => exportResultsToExcel(exportTargetResults)}
                   className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#E9F5DB] hover:bg-[#D8F3DC] text-xs font-bold"
                 >
                   <FileSpreadsheet className="w-3.5 h-3.5" /> Excel
                 </button>
                 <button
                   type="button"
-                  onClick={() => exportResultsToCsv(filteredResults)}
+                  onClick={() => exportResultsToCsv(exportTargetResults)}
                   className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#FDF6E3] border border-[#1B4332]/15 text-xs font-bold"
                 >
                   <Download className="w-3.5 h-3.5" /> CSV
                 </button>
                 <button
                   type="button"
-                  onClick={() => exportResultsToWord(filteredResults)}
+                  onClick={() => exportResultsToWord(exportTargetResults)}
                   className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#FDF6E3] border border-[#1B4332]/15 text-xs font-bold"
                 >
                   <FileText className="w-3.5 h-3.5" /> Word
@@ -1208,6 +2019,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         type="button"
                         onClick={() => {
                           onClearResults();
+                          setSelectedResultIds([]);
                           setConfirmClearResults(false);
                           onNotify('info', 'Semua Rekap Dihapus');
                         }}
@@ -1236,10 +2048,230 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
             </div>
 
+            {/* Selection Action Bar */}
+            {selectedResultIds.length > 0 && (
+              <div className="no-print flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl bg-[#FFFBEB] border border-[#F59E0B]">
+                <span className="text-xs font-bold text-[#78350F]">
+                  {selectedResultIds.length} baris rekap siswa dipilih
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  {selectedResultIds.length === 1 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const chosen = results.find((r) => r.id === selectedResultIds[0]);
+                        if (chosen) handleOpenEditResult(chosen);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F59E0B] hover:bg-[#D97706] text-[#1B4332] text-xs font-bold"
+                    >
+                      <Pencil className="w-3.5 h-3.5" /> Edit Data Terpilih
+                    </button>
+                  )}
+
+                  {confirmDeleteSelected ? (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onUpdateResults(results.filter((r) => !selectedResultIds.includes(r.id)));
+                          setSelectedResultIds([]);
+                          setConfirmDeleteSelected(false);
+                          onNotify('info', 'Data Terpilih Dihapus');
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-red-600 text-white text-xs font-bold"
+                      >
+                        Ya, Hapus ({selectedResultIds.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteSelected(false)}
+                        className="px-3 py-1.5 rounded-lg bg-white border border-gray-300 text-gray-700 text-xs font-semibold"
+                      >
+                        Batal
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteSelected(true)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-50 text-red-700 hover:bg-red-100 text-xs font-bold"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> Hapus Terpilih
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedResultIds([]);
+                      setConfirmDeleteSelected(false);
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-[#1B4332]/75 hover:bg-white"
+                  >
+                    Bersihkan Pilihan
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Inline Edit Modal for Selected Student Result */}
+            {editingResultId && (
+              <form
+                onSubmit={handleSaveEditedResult}
+                className="no-print bg-[#FDF6E3] border-2 border-[#F59E0B] rounded-2xl p-5 space-y-4"
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-bold text-[#D97706]">Edit Rekap Peserta</p>
+                    <h3 className="font-display text-lg font-bold text-[#1B4332]">
+                      Perbarui Identitas & Nilai Siswa
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setEditingResultId(null)}
+                    aria-label="Tutup form edit rekap"
+                    className="p-1.5 rounded-lg text-[#1B4332]/70 hover:bg-white"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold mb-1">Nama Lengkap Siswa</label>
+                    <input
+                      type="text"
+                      required
+                      value={editResName}
+                      onChange={(e) => setEditResName(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-white border border-[#1B4332]/20 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold mb-1">Kelas</label>
+                    <input
+                      type="text"
+                      required
+                      value={editResClass}
+                      onChange={(e) => setEditResClass(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-white border border-[#1B4332]/20 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold mb-1">No. Absen / NIS</label>
+                    <input
+                      type="text"
+                      required
+                      value={editResAbsen}
+                      onChange={(e) => setEditResAbsen(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-white border border-[#1B4332]/20 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold mb-1">Paket Soal</label>
+                    <select
+                      value={editResPkgId}
+                      onChange={(e) => setEditResPkgId(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-white border border-[#1B4332]/20 text-sm"
+                    >
+                      {packages.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.code} — {p.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold mb-1">Jumlah Benar</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={editResTotal}
+                      value={editResCorrect}
+                      onChange={(e) => {
+                        const c = Math.max(0, Math.min(editResTotal, Number(e.target.value) || 0));
+                        setEditResCorrect(c);
+                        setEditResScore(Math.round((c / Math.max(1, editResTotal)) * 100));
+                      }}
+                      className="w-full px-3 py-2 rounded-xl bg-white border border-[#1B4332]/20 text-sm font-mono tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold mb-1">Total Soal</label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={200}
+                      value={editResTotal}
+                      onChange={(e) => {
+                        const t = Math.max(1, Number(e.target.value) || 1);
+                        const c = Math.min(editResCorrect, t);
+                        setEditResTotal(t);
+                        setEditResCorrect(c);
+                        setEditResScore(Math.round((c / t) * 100));
+                      }}
+                      className="w-full px-3 py-2 rounded-xl bg-white border border-[#1B4332]/20 text-sm font-mono tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold mb-1">
+                      Nilai Akhir ({editResScore >= settings.kkm ? 'TUNTAS' : 'REMEDIAL'})
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={editResScore}
+                      onChange={(e) => setEditResScore(Math.max(0, Math.min(100, Number(e.target.value) || 0)))}
+                      className="w-full px-3 py-2 rounded-xl bg-white border border-[#1B4332]/20 text-sm font-mono font-bold tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold mb-1">Durasi (Detik)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={editResDurationSec}
+                      onChange={(e) => setEditResDurationSec(Math.max(0, Number(e.target.value) || 0))}
+                      className="w-full px-3 py-2 rounded-xl bg-white border border-[#1B4332]/20 text-sm font-mono tabular-nums"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditingResultId(null)}
+                    className="px-4 py-2 rounded-xl bg-white border border-[#1B4332]/20 text-xs font-semibold text-[#1B4332]"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-[#1B4332] hover:bg-[#143326] text-[#FDF6E3] text-xs font-bold"
+                  >
+                    <CheckCircle2 className="w-4 h-4" />
+                    Simpan Perubahan
+                  </button>
+                </div>
+              </form>
+            )}
+
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs sm:text-sm">
                 <thead>
                   <tr className="border-b border-[#1B4332]/15 text-[#1B4332]/75">
+                    <th className="py-3 px-2 no-print">
+                      <input
+                        type="checkbox"
+                        checked={allFilteredSelected}
+                        onChange={toggleSelectAllResults}
+                        aria-label="Pilih semua data rekap"
+                        className="w-4 h-4 accent-[#1B4332] cursor-pointer"
+                      />
+                    </th>
                     <th className="py-3 px-3">No</th>
                     <th className="py-3 px-3">Nama Siswa</th>
                     <th className="py-3 px-3">Kelas / Absen</th>
@@ -1248,36 +2280,105 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <th className="py-3 px-3">Nilai</th>
                     <th className="py-3 px-3">Status</th>
                     <th className="py-3 px-3">Durasi</th>
+                    <th className="py-3 px-3 text-right no-print">Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#1B4332]/10 tabular-nums">
                   {filteredResults.length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="py-8 text-center text-[#1B4332]/60">
+                      <td colSpan={10} className="py-8 text-center text-[#1B4332]/60">
                         Belum ada data hasil ujian siswa yang tercatat.
                       </td>
                     </tr>
                   ) : (
-                    filteredResults.map((r, i) => (
-                      <tr key={r.id} className="hover:bg-[#FDF6E3]/50">
-                        <td className="py-3 px-3 font-mono">{i + 1}</td>
-                        <td className="py-3 px-3 font-semibold">{r.studentName}</td>
-                        <td className="py-3 px-3">
-                          {r.className} · {r.absen}
-                        </td>
-                        <td className="py-3 px-3 text-xs">{r.packageName}</td>
-                        <td className="py-3 px-3 font-mono">
-                          {r.correctCount}/{r.totalQuestions}
-                        </td>
-                        <td className="py-3 px-3 font-mono font-bold text-base">{r.score}</td>
-                        <td className="py-3 px-3 font-bold">
-                          <span className={r.status === 'TUNTAS' ? 'text-emerald-700' : 'text-red-700'}>
-                            {r.status}
-                          </span>
-                        </td>
-                        <td className="py-3 px-3 font-mono">{formatTimeMMSS(r.durationSeconds)}</td>
-                      </tr>
-                    ))
+                    filteredResults.map((r, i) => {
+                      const isChecked = selectedResultIds.includes(r.id);
+                      const isEditingRow = editingResultId === r.id;
+                      return (
+                        <tr
+                          key={r.id}
+                          className={
+                            isEditingRow
+                              ? 'bg-[#FFFBEB]'
+                              : isChecked
+                                ? 'bg-[#E9F5DB]/50'
+                                : 'hover:bg-[#FDF6E3]/50'
+                          }
+                        >
+                          <td className="py-3 px-2 no-print">
+                            <input
+                              type="checkbox"
+                              checked={isChecked}
+                              onChange={() => toggleSelectResult(r.id)}
+                              aria-label={`Pilih ${r.studentName}`}
+                              className="w-4 h-4 accent-[#1B4332] cursor-pointer"
+                            />
+                          </td>
+                          <td className="py-3 px-3 font-mono">{i + 1}</td>
+                          <td className="py-3 px-3 font-semibold">{r.studentName}</td>
+                          <td className="py-3 px-3">
+                            {r.className} · {r.absen}
+                          </td>
+                          <td className="py-3 px-3 text-xs">{r.packageName}</td>
+                          <td className="py-3 px-3 font-mono">
+                            {r.correctCount}/{r.totalQuestions}
+                          </td>
+                          <td className="py-3 px-3 font-mono font-bold text-base">{r.score}</td>
+                          <td className="py-3 px-3 font-bold">
+                            <span className={r.status === 'TUNTAS' ? 'text-emerald-700' : 'text-red-700'}>
+                              {r.status}
+                            </span>
+                          </td>
+                          <td className="py-3 px-3 font-mono">{formatTimeMMSS(r.durationSeconds)}</td>
+                          <td className="py-3 px-3 text-right no-print">
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEditResult(r)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FEF3C7] hover:bg-[#FDE68A] text-[#78350F] text-xs font-semibold"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                                Edit
+                              </button>
+
+                              {confirmDeleteResultId === r.id ? (
+                                <div className="inline-flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      onUpdateResults(results.filter((item) => item.id !== r.id));
+                                      setSelectedResultIds((prev) => prev.filter((id) => id !== r.id));
+                                      if (editingResultId === r.id) setEditingResultId(null);
+                                      setConfirmDeleteResultId(null);
+                                      onNotify('info', 'Data Siswa Dihapus', r.studentName);
+                                    }}
+                                    className="px-2 py-1.5 rounded-lg bg-red-600 text-white text-xs font-bold"
+                                  >
+                                    Ya
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteResultId(null)}
+                                    className="px-2 py-1.5 rounded-lg bg-gray-100 text-gray-700 text-xs font-semibold"
+                                  >
+                                    Batal
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteResultId(r.id)}
+                                  aria-label={`Hapus hasil ${r.studentName}`}
+                                  className="p-1.5 rounded-lg text-red-700 bg-red-50 hover:bg-red-100"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>
@@ -1505,6 +2606,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
         )}
       </div>
+
+      {/* Live Student Question Modal Preview for Teachers */}
+      <QuestionModal
+        question={
+          previewQuestionIdx !== null && selectedPkg
+            ? selectedPkg.questions[previewQuestionIdx] || null
+            : null
+        }
+        questionNumber={(previewQuestionIdx ?? 0) + 1}
+        totalQuestions={selectedPkg?.questions.length || 0}
+        onComplete={() => setPreviewQuestionIdx(null)}
+        previewMode
+        onClosePreview={() => setPreviewQuestionIdx(null)}
+      />
     </div>
   );
 };

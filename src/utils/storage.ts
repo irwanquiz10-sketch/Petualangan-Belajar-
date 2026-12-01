@@ -15,10 +15,10 @@ import {
 import { sha256Hex } from './helpers';
 
 const KEYS = {
-  PACKAGES: 'nusaquest_packages_v1',
-  MATERIALS: 'nusaquest_materials_v1',
-  GLOSSARY: 'nusaquest_glossary_v1',
-  SETTINGS: 'nusaquest_settings_v1',
+  PACKAGES: 'nusaquest_packages_v3',
+  MATERIALS: 'nusaquest_materials_v3',
+  GLOSSARY: 'nusaquest_glossary_v2',
+  SETTINGS: 'nusaquest_settings_v2',
   RESULTS: 'nusaquest_results_v1',
   TEACHERS: 'nusaquest_teachers_v1',
   WEBHOOK: 'nusaquest_webhook_v1',

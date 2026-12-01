@@ -1,4 +1,11 @@
-import { ExamSettings } from '../types/nusaquest';
+import { AnsweredRecord, ExamSettings } from '../types/nusaquest';
+
+export function isAttemptedAnswer(ans: AnsweredRecord): boolean {
+  if (ans.type === 'BS' && Array.isArray(ans.bsStatements) && ans.bsStatements.length > 0) {
+    return Array.isArray(ans.selectedBsValues) && ans.selectedBsValues.some((v) => v !== null);
+  }
+  return Array.isArray(ans.selectedIndices) && ans.selectedIndices.length > 0;
+}
 
 export function escapeHtml(input: unknown): string {
   const str = String(input ?? '');
@@ -13,6 +20,9 @@ export function escapeHtml(input: unknown): string {
 export function sanitizeUrl(rawUrl: string): string | null {
   const trimmed = rawUrl.trim();
   if (!trimmed) return null;
+  if (trimmed.startsWith('/assets/') && !trimmed.includes('..')) {
+    return trimmed;
+  }
   if (trimmed.startsWith('data:image/') || trimmed.startsWith('data:application/pdf')) {
     return trimmed;
   }

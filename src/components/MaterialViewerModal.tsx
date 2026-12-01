@@ -142,11 +142,24 @@ export const MaterialViewerModal: React.FC<MaterialViewerModalProps> = ({
         return <p className="text-sm text-red-700">Berkas PDF tidak valid.</p>;
       }
       return (
-        <iframe
-          src={safePdf}
-          title={activeMaterial.title}
-          className="w-full h-[440px] rounded-xl border border-[#1B4332]/15 bg-white"
-        />
+        <div className="space-y-3">
+          <div className="flex items-center justify-between text-xs text-[#1B4332]/75">
+            <span>Dokumen PDF Asli (14 Halaman)</span>
+            <a
+              href={safePdf}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 font-semibold text-[#1B4332] hover:underline"
+            >
+              Buka / Unduh PDF <ExternalLink className="w-3.5 h-3.5" />
+            </a>
+          </div>
+          <iframe
+            src={safePdf}
+            title={activeMaterial.title}
+            className="w-full h-[460px] rounded-xl border border-[#1B4332]/15 bg-white"
+          />
+        </div>
       );
     }
 
@@ -169,11 +182,13 @@ export const MaterialViewerModal: React.FC<MaterialViewerModalProps> = ({
 
     if (sanitizedHtml) {
       return (
-        <div
-          className="bg-white rounded-xl border border-[#1B4332]/15 p-6 leading-relaxed text-[#1B4332] space-y-3 [&_h3]:font-display [&_h3]:text-xl [&_h3]:font-bold [&_h3]:mb-2 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:space-y-1.5"
-          style={{ fontSize: `${fontScale}%` }}
-          dangerouslySetInnerHTML={{ __html: sanitizedHtml }}
-        />
+        <div className="bg-white rounded-xl border border-[#1B4332]/15 p-6 overflow-x-auto">
+          <div
+            className="leading-relaxed text-[#1B4332] space-y-3 [&_h3]:font-display [&_h3]:text-xl [&_h3]:font-bold [&_h3]:mb-2 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:space-y-1.5 [&_table]:w-full [&_table]:border-collapse [&_table]:text-xs [&_table]:sm:text-sm [&_table]:mt-3 [&_th]:bg-[#1B4332] [&_th]:text-[#FDF6E3] [&_th]:font-bold [&_th]:p-2.5 [&_th]:text-left [&_th]:border [&_th]:border-[#1B4332]/20 [&_td]:p-2.5 [&_td]:border [&_td]:border-[#1B4332]/15 [&_td]:align-top [&_tr:nth-child(even)_td]:bg-[#FDF6E3]/50"
+            style={{ fontSize: `${fontScale}%` }}
+            dangerouslySetInnerHTML={{ __html: sanitizedHtml }}
+          />
+        </div>
       );
     }
 
@@ -191,7 +206,7 @@ export const MaterialViewerModal: React.FC<MaterialViewerModalProps> = ({
       aria-modal="true"
       aria-labelledby="material-viewer-title"
     >
-      <div className="bg-[#FDF6E3] border border-[#1B4332]/20 rounded-2xl max-w-4xl w-full max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
+      <div className="bg-[#FDF6E3] border border-[#1B4332]/20 rounded-2xl max-w-5xl w-full max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
         {/* Header */}
         <div className="px-5 sm:px-6 py-4 bg-[#1B4332] text-[#FDF6E3] flex items-center justify-between gap-4 shrink-0">
           <div className="min-w-0">
@@ -210,169 +225,206 @@ export const MaterialViewerModal: React.FC<MaterialViewerModalProps> = ({
           </button>
         </div>
 
-        {/* Document Tabs */}
-        <div className="px-5 sm:px-6 py-3 bg-white border-b border-[#1B4332]/10 flex items-center gap-2 overflow-x-auto shrink-0">
-          {materials.map((mat) => {
-            const active = mat.id === activeMaterial?.id;
-            return (
-              <button
-                key={mat.id}
-                type="button"
-                onClick={() => {
-                  setSelectedId(mat.id);
-                  if (mat.chapters[0]) {
-                    setOpenChapterIds({ [mat.chapters[0].id]: true });
-                  }
-                }}
-                className={`px-3.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors border ${
-                  active
-                    ? 'bg-[#1B4332] text-[#FDF6E3] border-[#1B4332]'
-                    : 'bg-[#FDF6E3]/60 text-[#1B4332] border-[#1B4332]/15 hover:bg-[#E9F5DB]'
-                }`}
-              >
-                {mat.category} · {mat.title.slice(0, 32)}
-                {mat.title.length > 32 ? '...' : ''}
-              </button>
-            );
-          })}
-        </div>
+        {/* Main Body: Left Navigation + Right Reading Area */}
+        <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
+          {/* Left Navigation Sidebar */}
+          <aside
+            aria-label="Navigasi Materi dan Kisi-Kisi"
+            className="md:w-64 lg:w-72 shrink-0 bg-white border-b md:border-b-0 md:border-r border-[#1B4332]/15 flex flex-col min-h-0"
+          >
+            <div className="px-4 py-2.5 border-b border-[#1B4332]/10 hidden md:flex items-center justify-between bg-[#FDF6E3]/50 shrink-0">
+              <span className="text-xs font-bold text-[#1B4332]">Navigasi Dokumen</span>
+              <span className="text-[11px] font-semibold text-[#1B4332]/65">
+                {materials.length} Item
+              </span>
+            </div>
 
-        {/* Mode & Text Controls Toolbar */}
-        <div className="px-5 sm:px-6 py-3 bg-[#FDF6E3] border-b border-[#1B4332]/10 flex flex-wrap items-center justify-between gap-3 shrink-0">
-          <div className="inline-flex items-center p-1 rounded-lg bg-white border border-[#1B4332]/15">
-            <button
-              type="button"
-              onClick={() => setMode('interactive')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap ${
-                mode === 'interactive'
-                  ? 'bg-[#1B4332] text-[#FDF6E3]'
-                  : 'text-[#1B4332]/75 hover:text-[#1B4332]'
-              }`}
-            >
-              <BookOpen className="w-3.5 h-3.5" />
-              Sajian Interaktif
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode('original')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap ${
-                mode === 'original'
-                  ? 'bg-[#1B4332] text-[#FDF6E3]'
-                  : 'text-[#1B4332]/75 hover:text-[#1B4332]'
-              }`}
-            >
-              <FileText className="w-3.5 h-3.5" />
-              Dokumen Asli
-            </button>
-          </div>
+            <nav className="p-2.5 sm:p-3 flex md:flex-col gap-2 overflow-x-auto md:overflow-x-hidden md:overflow-y-auto">
+              {materials.map((mat) => {
+                const active = mat.id === activeMaterial?.id;
+                return (
+                  <button
+                    key={mat.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedId(mat.id);
+                      if (mat.chapters[0]) {
+                        setOpenChapterIds({ [mat.chapters[0].id]: true });
+                      }
+                    }}
+                    className={`text-left px-3 py-2.5 rounded-xl border transition-all shrink-0 md:shrink w-56 md:w-full ${
+                      active
+                        ? 'bg-[#1B4332] text-[#FDF6E3] border-[#1B4332] shadow-sm'
+                        : 'bg-[#FDF6E3]/60 text-[#1B4332] border-[#1B4332]/15 hover:bg-[#E9F5DB]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <span
+                        className={`text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded ${
+                          active
+                            ? 'bg-[#F59E0B] text-[#1B4332]'
+                            : mat.category === 'Kisi-Kisi'
+                            ? 'bg-[#FEF3C7] text-[#92400E]'
+                            : 'bg-[#E9F5DB] text-[#1B4332]'
+                        }`}
+                      >
+                        {mat.category}
+                      </span>
+                      <span
+                        className={`text-[11px] font-medium ${
+                          active ? 'text-[#FDE68A]' : 'text-[#1B4332]/60'
+                        }`}
+                      >
+                        {mat.chapters.length} Bagian
+                      </span>
+                    </div>
+                    <p className="text-xs font-semibold leading-snug line-clamp-2">{mat.title}</p>
+                  </button>
+                );
+              })}
+            </nav>
+          </aside>
 
-          <div className="flex items-center gap-2 flex-wrap">
-            {mode === 'interactive' && activeMaterial && activeMaterial.chapters.length > 0 && (
-              <div className="flex items-center gap-1.5">
+          {/* Right Content Column */}
+          <div className="flex-1 min-w-0 min-h-0 flex flex-col">
+            {/* Mode & Text Controls Toolbar */}
+            <div className="px-5 sm:px-6 py-3 bg-[#FDF6E3] border-b border-[#1B4332]/10 flex flex-wrap items-center justify-between gap-3 shrink-0">
+              <div className="inline-flex items-center p-1 rounded-lg bg-white border border-[#1B4332]/15">
                 <button
                   type="button"
-                  onClick={handleOpenAll}
-                  className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-white border border-[#1B4332]/15 text-[#1B4332] hover:bg-[#E9F5DB] transition-colors"
+                  onClick={() => setMode('interactive')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap ${
+                    mode === 'interactive'
+                      ? 'bg-[#1B4332] text-[#FDF6E3]'
+                      : 'text-[#1B4332]/75 hover:text-[#1B4332]'
+                  }`}
                 >
-                  Buka Semua
+                  <BookOpen className="w-3.5 h-3.5" />
+                  Sajian Interaktif
                 </button>
                 <button
                   type="button"
-                  onClick={handleCloseAll}
-                  className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-white border border-[#1B4332]/15 text-[#1B4332] hover:bg-[#E9F5DB] transition-colors"
+                  onClick={() => setMode('original')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap ${
+                    mode === 'original'
+                      ? 'bg-[#1B4332] text-[#FDF6E3]'
+                      : 'text-[#1B4332]/75 hover:text-[#1B4332]'
+                  }`}
                 >
-                  Tutup Semua
+                  <FileText className="w-3.5 h-3.5" />
+                  Dokumen Asli
                 </button>
               </div>
-            )}
 
-            <div className="flex items-center gap-1 bg-white border border-[#1B4332]/15 rounded-lg px-1.5 py-1">
-              <button
-                type="button"
-                onClick={() => setFontScale((s) => Math.max(85, s - 10))}
-                aria-label="Perkecil ukuran teks"
-                className="px-2 py-0.5 rounded text-xs font-bold text-[#1B4332] hover:bg-[#FDF6E3] inline-flex items-center gap-1"
-              >
-                <ZoomOut className="w-3.5 h-3.5" />
-                A-
-              </button>
-              <span className="text-xs font-mono tabular-nums text-[#1B4332]/70 px-1">{fontScale}%</span>
-              <button
-                type="button"
-                onClick={() => setFontScale((s) => Math.min(140, s + 10))}
-                aria-label="Perbesar ukuran teks"
-                className="px-2 py-0.5 rounded text-xs font-bold text-[#1B4332] hover:bg-[#FDF6E3] inline-flex items-center gap-1"
-              >
-                A+
-                <ZoomIn className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* Scrollable Content */}
-        <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-4">
-          {!activeMaterial ? (
-            <p className="text-sm text-[#1B4332]/75">Belum ada materi tersimpan.</p>
-          ) : mode === 'interactive' ? (
-            <div className="space-y-3" style={{ fontSize: `${fontScale}%` }}>
-              <p className="text-sm text-[#1B4332]/85 leading-relaxed bg-white p-4 rounded-xl border border-[#1B4332]/10">
-                {activeMaterial.description}
-              </p>
-
-              {activeMaterial.chapters.length === 0 ? (
-                <div className="bg-white p-5 rounded-xl border border-[#1B4332]/10 text-sm text-[#1B4332]/80">
-                  Materi ini tersedia dalam mode <strong>Dokumen Asli</strong>. Silakan beralih tab di atas untuk melihatnya.
-                </div>
-              ) : (
-                activeMaterial.chapters.map((chapter, idx) => {
-                  const isOpenAcc = !!openChapterIds[chapter.id];
-                  return (
-                    <div
-                      key={chapter.id}
-                      className="bg-white rounded-xl border border-[#1B4332]/15 overflow-hidden"
+              <div className="flex items-center gap-2 flex-wrap">
+                {mode === 'interactive' && activeMaterial && activeMaterial.chapters.length > 0 && (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={handleOpenAll}
+                      className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-white border border-[#1B4332]/15 text-[#1B4332] hover:bg-[#E9F5DB] transition-colors"
                     >
-                      <button
-                        type="button"
-                        onClick={() => toggleChapter(chapter.id)}
-                        className="w-full px-5 py-4 flex items-center justify-between gap-3 text-left hover:bg-[#FDF6E3]/50 transition-colors"
-                      >
-                        <div>
-                          <span className="text-xs font-semibold text-[#D97706]">Bagian {idx + 1}</span>
-                          <h3 className="font-display text-base sm:text-lg font-bold text-[#1B4332]">
-                            {chapter.title}
-                          </h3>
-                        </div>
-                        {isOpenAcc ? (
-                          <ChevronUp className="w-5 h-5 text-[#1B4332] shrink-0" />
-                        ) : (
-                          <ChevronDown className="w-5 h-5 text-[#1B4332] shrink-0" />
-                        )}
-                      </button>
+                      Buka Semua
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleCloseAll}
+                      className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-white border border-[#1B4332]/15 text-[#1B4332] hover:bg-[#E9F5DB] transition-colors"
+                    >
+                      Tutup Semua
+                    </button>
+                  </div>
+                )}
 
-                      {isOpenAcc && (
-                        <div className="px-5 pb-5 pt-2 border-t border-[#1B4332]/10 space-y-3">
-                          <p className="leading-relaxed text-[#1B4332]/90">{chapter.summary}</p>
-                          {chapter.keyPoints.length > 0 && (
-                            <div className="bg-[#E9F5DB]/55 rounded-lg p-4">
-                              <p className="text-xs font-bold text-[#1B4332] mb-2">Poin Penting Ekspedisi:</p>
-                              <ul className="list-disc pl-5 space-y-1.5 text-[#1B4332]/90">
-                                {chapter.keyPoints.map((kp, i) => (
-                                  <li key={i}>{kp}</li>
-                                ))}
-                              </ul>
+                <div className="flex items-center gap-1 bg-white border border-[#1B4332]/15 rounded-lg px-1.5 py-1">
+                  <button
+                    type="button"
+                    onClick={() => setFontScale((s) => Math.max(85, s - 10))}
+                    aria-label="Perkecil ukuran teks"
+                    className="px-2 py-0.5 rounded text-xs font-bold text-[#1B4332] hover:bg-[#FDF6E3] inline-flex items-center gap-1"
+                  >
+                    <ZoomOut className="w-3.5 h-3.5" />
+                    A-
+                  </button>
+                  <span className="text-xs font-mono tabular-nums text-[#1B4332]/70 px-1">{fontScale}%</span>
+                  <button
+                    type="button"
+                    onClick={() => setFontScale((s) => Math.min(140, s + 10))}
+                    aria-label="Perbesar ukuran teks"
+                    className="px-2 py-0.5 rounded text-xs font-bold text-[#1B4332] hover:bg-[#FDF6E3] inline-flex items-center gap-1"
+                  >
+                    A+
+                    <ZoomIn className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Scrollable Content */}
+            <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-4">
+              {!activeMaterial ? (
+                <p className="text-sm text-[#1B4332]/75">Belum ada materi tersimpan.</p>
+              ) : mode === 'interactive' ? (
+                <div className="space-y-3" style={{ fontSize: `${fontScale}%` }}>
+                  <p className="text-sm text-[#1B4332]/85 leading-relaxed bg-white p-4 rounded-xl border border-[#1B4332]/10">
+                    {activeMaterial.description}
+                  </p>
+
+                  {activeMaterial.chapters.length === 0 ? (
+                    <div className="bg-white p-5 rounded-xl border border-[#1B4332]/10 text-sm text-[#1B4332]/80">
+                      Materi ini tersedia dalam mode <strong>Dokumen Asli</strong>. Silakan beralih tab di atas untuk melihatnya.
+                    </div>
+                  ) : (
+                    activeMaterial.chapters.map((chapter, idx) => {
+                      const isOpenAcc = !!openChapterIds[chapter.id];
+                      return (
+                        <div
+                          key={chapter.id}
+                          className="bg-white rounded-xl border border-[#1B4332]/15 overflow-hidden"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => toggleChapter(chapter.id)}
+                            className="w-full px-5 py-4 flex items-center justify-between gap-3 text-left hover:bg-[#FDF6E3]/50 transition-colors"
+                          >
+                            <div>
+                              <span className="text-xs font-semibold text-[#D97706]">Bagian {idx + 1}</span>
+                              <h3 className="font-display text-base sm:text-lg font-bold text-[#1B4332]">
+                                {chapter.title}
+                              </h3>
+                            </div>
+                            {isOpenAcc ? (
+                              <ChevronUp className="w-5 h-5 text-[#1B4332] shrink-0" />
+                            ) : (
+                              <ChevronDown className="w-5 h-5 text-[#1B4332] shrink-0" />
+                            )}
+                          </button>
+
+                          {isOpenAcc && (
+                            <div className="px-5 pb-5 pt-2 border-t border-[#1B4332]/10 space-y-3">
+                              <p className="leading-relaxed text-[#1B4332]/90">{chapter.summary}</p>
+                              {chapter.keyPoints.length > 0 && (
+                                <div className="bg-[#E9F5DB]/55 rounded-lg p-4">
+                                  <p className="text-xs font-bold text-[#1B4332] mb-2">Poin Penting Ekspedisi:</p>
+                                  <ul className="list-disc pl-5 space-y-1.5 text-[#1B4332]/90">
+                                    {chapter.keyPoints.map((kp, i) => (
+                                      <li key={i}>{kp}</li>
+                                    ))}
+                                  </ul>
+                                </div>
+                              )}
                             </div>
                           )}
                         </div>
-                      )}
-                    </div>
-                  );
-                })
+                      );
+                    })
+                  )}
+                </div>
+              ) : (
+                renderOriginalDocument()
               )}
             </div>
-          ) : (
-            renderOriginalDocument()
-          )}
+          </div>
         </div>
 
         {/* Footer Action */}
