@@ -13,12 +13,15 @@ import {
   FileText,
   Home,
   Layers,
+  LayoutDashboard,
   Lock,
   LogOut,
+  Menu,
   Pencil,
   Plus,
   Printer,
   RefreshCw,
+  Search,
   Send,
   Shield,
   Trash2,
@@ -57,6 +60,7 @@ import {
   sanitizeUrl,
   sha256Hex,
 } from '../utils/helpers';
+import { DashboardOverview } from './DashboardOverview';
 import { QuestionModal } from './QuestionModal';
 
 interface AdminDashboardProps {
@@ -85,7 +89,7 @@ interface AdminDashboardProps {
   onNotify: (type: 'success' | 'error' | 'warning' | 'info', title: string, message?: string) => void;
 }
 
-type DashboardTab = 'time' | 'materials' | 'packages' | 'results' | 'analysis' | 'accounts';
+type DashboardTab = 'overview' | 'time' | 'materials' | 'packages' | 'results' | 'analysis' | 'accounts';
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   session,
@@ -113,7 +117,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   onNotify,
 }) => {
   const isSuperAdmin = session.role === 'superadmin';
-  const [activeTab, setActiveTab] = useState<DashboardTab>('time');
+  const [activeTab, setActiveTab] = useState<DashboardTab>('overview');
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [globalSearch, setGlobalSearch] = useState('');
   const [now, setNow] = useState<Date>(() => new Date());
 
   // Tab 1: Time settings local draft
@@ -778,7 +784,29 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     [analysisPkg, results]
   );
 
+  const globalSearchMatches = useMemo(() => {
+    const q = globalSearch.trim().toLowerCase();
+    if (!q) return null;
+    return {
+      packages: packages
+        .filter((p) => p.name.toLowerCase().includes(q) || p.code.toLowerCase().includes(q))
+        .slice(0, 4),
+      materials: materials
+        .filter((m) => m.title.toLowerCase().includes(q) || m.category.toLowerCase().includes(q))
+        .slice(0, 4),
+      results: results
+        .filter(
+          (r) =>
+            r.studentName.toLowerCase().includes(q) ||
+            r.className.toLowerCase().includes(q) ||
+            r.packageName.toLowerCase().includes(q)
+        )
+        .slice(0, 4),
+    };
+  }, [globalSearch, materials, packages, results]);
+
   const tabs: { id: DashboardTab; label: string; icon: React.ReactNode; superOnly?: boolean }[] = [
+    { id: 'overview', label: 'Ringkasan', icon: <LayoutDashboard className="w-4 h-4" /> },
     { id: 'time', label: 'Waktu Ujian', icon: <Clock className="w-4 h-4" /> },
     { id: 'materials', label: 'Materi & Kisi-Kisi', icon: <BookOpen className="w-4 h-4" /> },
     { id: 'packages', label: 'Multi-Paket Soal', icon: <Layers className="w-4 h-4" /> },
@@ -792,150 +820,43 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     },
   ];
 
-  return (
-    <div className="min-h-screen bg-[#FDF6E3] text-[#1B4332]">
-      {/* Top Bar */}
-      <header className="bg-[#1B4332] text-[#FDF6E3] border-b border-[#2D6A4F] no-print">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-[#F59E0B] text-[#1B4332] flex items-center justify-center font-display font-bold">
+  const handleTogglePackageActiveFromOverview = (pkgId: string, nextActive: boolean) => {
+    const target = packages.find((p) => p.id === pkgId);
+    onUpdatePackages(packages.map((p) => (p.id === pkgId ? { ...p, active: nextActive } : p)));
+    if (target) {
+      onNotify(
+        'info',
+        nextActive ? 'Paket Diaktifkan' : 'Paket Dinonaktifkan',
+        `${target.code} ${nextActive ? 'sekarang boleh digunakan siswa.' : 'disembunyikan dari siswa.'}`
+      );
+    }
+  };
+
+  const sidebarContent = (
+    <div className="h-full flex flex-col justify-between p-4 bg-white">
+      <div className="space-y-6">
+        {/* Brand Lockup */}
+        <div className="flex items-center justify-between gap-2 px-2 pt-1">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-[#2563EB] text-white flex items-center justify-center font-display font-bold text-sm shadow-xs">
               NQ
             </div>
-            <div>
-              <h1 className="font-display text-lg font-bold leading-tight">Dashboard Guru & Admin</h1>
-              <p className="text-xs text-[#FDE68A]">
-                {session.fullName} · {session.role === 'superadmin' ? 'Super Admin Utama' : 'Admin Guru'}
-              </p>
-            </div>
+            <span className="font-display text-lg font-bold text-slate-900 whitespace-nowrap">
+              NusaQuest
+            </span>
           </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            {session.isCloudSynced ? (
-              <>
-                <button
-                  type="button"
-                  disabled={syncingCloud}
-                  onClick={() => void (onInteractiveSync ? onInteractiveSync() : onForcePullCloud?.())}
-                  title="Klik untuk menyinkronkan database antara draf dan deploy sekarang"
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer disabled:cursor-wait ${
-                    syncingCloud
-                      ? 'bg-amber-400/25 text-amber-100 border-amber-300/60 shadow-sm'
-                      : 'bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-100 border-emerald-400/40'
-                  }`}
-                >
-                  {syncingCloud ? (
-                    <>
-                      <RefreshCw className="w-3.5 h-3.5 animate-spin text-[#FDE68A]" />
-                      <span className="animate-pulse">Menyinkronkan Database...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Cloud className="w-3.5 h-3.5" />
-                      <span>Sinkron Cloud Aktif (Draf &amp; Deploy)</span>
-                    </>
-                  )}
-                </button>
-                {onForcePullCloud && (
-                  <button
-                    type="button"
-                    disabled={syncingCloud}
-                    onClick={() => void onForcePullCloud()}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-white/10 hover:bg-white/20 text-[#FDF6E3] border border-white/15 transition-colors disabled:opacity-60"
-                  >
-                    <RefreshCw className={`w-3.5 h-3.5 ${syncingCloud ? 'animate-spin' : ''}`} />
-                    {syncingCloud ? 'Menarik...' : 'Tarik dari Cloud'}
-                  </button>
-                )}
-                {isSuperAdmin && onForcePushCloud && (
-                  <button
-                    type="button"
-                    disabled={syncingCloud}
-                    onClick={() => void onForcePushCloud()}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-400/20 hover:bg-emerald-400/30 text-emerald-100 border border-emerald-300/40 transition-colors disabled:opacity-60"
-                  >
-                    <Upload className={`w-3.5 h-3.5 ${syncingCloud ? 'animate-bounce' : ''}`} />
-                    {syncingCloud ? 'Mengunggah...' : 'Upload Lokal → Cloud'}
-                  </button>
-                )}
-              </>
-            ) : (
-              onConnectCloudSync && (
-                <button
-                  type="button"
-                  onClick={() => void onConnectCloudSync()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-400/20 hover:bg-amber-400/30 text-[#FDE68A] border border-amber-300/40 transition-colors"
-                >
-                  <CloudOff className="w-3.5 h-3.5" />
-                  Hubungkan Cloud Sync
-                </button>
-              )
-            )}
-            <button
-              type="button"
-              onClick={onBackHome}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-white/10 hover:bg-white/20 transition-colors"
-            >
-              <Home className="w-4 h-4" />
-              Beranda
-            </button>
-            <button
-              type="button"
-              onClick={onLogout}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-[#F59E0B] hover:bg-[#D97706] text-[#1B4332] transition-colors"
-            >
-              <LogOut className="w-4 h-4" />
-              Keluar
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => setMobileSidebarOpen(false)}
+            aria-label="Tutup navigasi"
+            className="lg:hidden p-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
 
-        {syncingCloud && (
-          <div className="bg-[#2D6A4F]/60 border-t border-emerald-400/30">
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 py-1.5 flex items-center gap-2 text-xs font-semibold text-[#FDE68A]">
-              <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
-              <span>Sedang menyinkronkan data dengan database Cloud (Draf &amp; Deploy)...</span>
-            </div>
-          </div>
-        )}
-      </header>
-
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
-        {!session.isCloudSynced && onConnectCloudSync && (
-          <div className="bg-amber-50 border border-amber-300 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3 no-print">
-            <p className="text-xs sm:text-sm text-amber-950">
-              <strong>Mode Lokal Saja:</strong> Perubahan yang dibuat saat ini belum otomatis terkirim ke versi deploy/perangkat lain. Hubungkan akun Google Admin untuk mengaktifkan sinkronisasi cloud.
-            </p>
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => void onConnectCloudSync()}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1B4332] hover:bg-[#143326] text-[#FDF6E3] text-xs font-bold"
-              >
-                <Cloud className="w-4 h-4" />
-                Hubungkan Google Cloud
-              </button>
-              <a
-                href={typeof window !== 'undefined' ? window.location.href : '/'}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-amber-400 text-[#1B4332] hover:bg-amber-100 text-xs font-bold"
-              >
-                Buka di Tab Baru
-                <ExternalLink className="w-3.5 h-3.5" />
-              </a>
-            </div>
-          </div>
-        )}
-        {!isSuperAdmin && (
-          <div className="bg-[#E9F5DB] border border-[#2D6A4F]/30 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-2 no-print">
-            <p className="text-xs sm:text-sm text-[#1B4332]">
-              <strong>Hak Akses Admin Guru:</strong> Anda dapat <strong>menambah soal</strong> dan{' '}
-              <strong>menentukan paket soal yang boleh digunakan</strong> siswa. Penghapusan soal, paket, materi, serta data hasil hanya dimiliki oleh <strong>Super Admin</strong>.
-            </p>
-          </div>
-        )}
-        {/* Tab Strip */}
-        <nav className="flex items-center gap-1.5 overflow-x-auto pb-1 no-print" aria-label="Menu dashboard">
+        {/* Navigation Links */}
+        <nav className="space-y-1" aria-label="Menu utama dashboard">
           {tabs
             .filter((t) => !t.superOnly || session.role === 'superadmin')
             .map((t) => {
@@ -944,19 +865,345 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <button
                   key={t.id}
                   type="button"
-                  onClick={() => setActiveTab(t.id)}
-                  className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 transition-colors border ${
+                  onClick={() => {
+                    setActiveTab(t.id);
+                    setMobileSidebarOpen(false);
+                  }}
+                  className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors whitespace-nowrap ${
                     active
-                      ? 'bg-[#1B4332] text-[#FDF6E3] border-[#1B4332]'
-                      : 'bg-white text-[#1B4332] border-[#1B4332]/15 hover:bg-[#E9F5DB]'
+                      ? 'bg-[#EFF6FF] text-[#2563EB]'
+                      : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
                   }`}
                 >
-                  {t.icon}
-                  {t.label}
+                  <span className={active ? 'text-[#2563EB]' : 'text-slate-400'}>{t.icon}</span>
+                  <span>{t.label}</span>
                 </button>
               );
             })}
+
+          <div className="pt-3 mt-3 border-t border-slate-100">
+            <button
+              type="button"
+              onClick={onBackHome}
+              className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition-colors whitespace-nowrap"
+            >
+              <Home className="w-4 h-4 text-slate-400" />
+              <span>Halaman Utama</span>
+            </button>
+          </div>
         </nav>
+      </div>
+
+      {/* Bottom Cloud Sync Card matching reference blue card */}
+      <div className="bg-gradient-to-br from-[#2563EB] to-[#1D4ED8] text-white rounded-2xl p-4 space-y-3 mt-6">
+        <div className="w-8 h-8 rounded-xl bg-white/15 flex items-center justify-center">
+          {syncingCloud ? (
+            <RefreshCw className="w-4 h-4 animate-spin text-white" />
+          ) : session.isCloudSynced ? (
+            <Cloud className="w-4 h-4 text-white" />
+          ) : (
+            <CloudOff className="w-4 h-4 text-amber-200" />
+          )}
+        </div>
+        <div>
+          <p className="font-display text-sm font-bold leading-snug">
+            {session.isCloudSynced ? 'Database Cloud Aktif' : 'Mode Lokal Saja'}
+          </p>
+          <p className="text-[11px] text-blue-100 leading-relaxed mt-1">
+            {session.isCloudSynced
+              ? 'Klik untuk menyinkronkan data terbaru antara versi draf & deploy.'
+              : 'Hubungkan Google Admin agar data tersinkron ke versi deploy.'}
+          </p>
+        </div>
+        <button
+          type="button"
+          disabled={syncingCloud}
+          onClick={() =>
+            void (session.isCloudSynced
+              ? onInteractiveSync
+                ? onInteractiveSync()
+                : onForcePullCloud?.()
+              : onConnectCloudSync?.())
+          }
+          className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-white hover:bg-blue-50 text-[#1D4ED8] text-xs font-bold transition-colors disabled:opacity-80"
+        >
+          {syncingCloud ? (
+            <>
+              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+              <span>Menyinkronkan...</span>
+            </>
+          ) : session.isCloudSynced ? (
+            <span>Sinkronkan Sekarang →</span>
+          ) : (
+            <span>Hubungkan Cloud →</span>
+          )}
+        </button>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="min-h-screen bg-[#F4F7FE] text-slate-900 flex">
+      {/* Desktop Sidebar */}
+      <aside className="hidden lg:block w-64 shrink-0 border-r border-slate-200/80 bg-white sticky top-0 h-screen overflow-y-auto no-print">
+        {sidebarContent}
+      </aside>
+
+      {/* Mobile Sidebar Drawer */}
+      {mobileSidebarOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden flex no-print">
+          <div
+            className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs"
+            onClick={() => setMobileSidebarOpen(false)}
+          />
+          <aside className="relative z-10 w-68 max-w-[82vw] h-full bg-white border-r border-slate-200 overflow-y-auto">
+            {sidebarContent}
+          </aside>
+        </div>
+      )}
+
+      {/* Right Main Column */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        {/* Top Bar */}
+        <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/80 no-print">
+          <div className="px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+            {/* Left: Mobile Trigger + Live Global Search */}
+            <div className="flex items-center gap-3 flex-1 max-w-md relative">
+              <button
+                type="button"
+                onClick={() => setMobileSidebarOpen(true)}
+                aria-label="Buka menu dashboard"
+                className="lg:hidden p-2 rounded-xl text-slate-600 hover:bg-slate-100 shrink-0"
+              >
+                <Menu className="w-5 h-5" />
+              </button>
+
+              <div className="relative flex-1">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={globalSearch}
+                  onChange={(e) => setGlobalSearch(e.target.value)}
+                  placeholder="Cari paket soal, materi, atau nama siswa..."
+                  className="w-full pl-10 pr-8 py-2 rounded-xl bg-[#F4F7FE] border border-slate-200/70 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#2563EB]/30 focus:bg-white transition-colors"
+                />
+                {globalSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setGlobalSearch('')}
+                    aria-label="Bersihkan pencarian"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+
+                {/* Search Quick-Jump Popover */}
+                {globalSearchMatches && (
+                  <div className="absolute left-0 right-0 top-full mt-2 bg-white rounded-2xl border border-slate-200 shadow-lg p-3 z-50 space-y-2 max-h-80 overflow-y-auto">
+                    {globalSearchMatches.packages.length === 0 &&
+                    globalSearchMatches.materials.length === 0 &&
+                    globalSearchMatches.results.length === 0 ? (
+                      <p className="text-xs text-slate-400 py-3 text-center">
+                        Tidak ada hasil untuk &ldquo;{globalSearch}&rdquo;
+                      </p>
+                    ) : (
+                      <>
+                        {globalSearchMatches.packages.map((p) => (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => {
+                              setSelectedPkgId(p.id);
+                              setActiveTab('packages');
+                              setGlobalSearch('');
+                            }}
+                            className="w-full text-left px-3 py-2 rounded-xl hover:bg-[#EFF6FF] flex items-center justify-between gap-2 text-xs"
+                          >
+                            <span className="font-semibold text-slate-800 truncate">
+                              {p.code} · {p.name}
+                            </span>
+                            <span className="text-[11px] text-[#2563EB] shrink-0">Paket Soal</span>
+                          </button>
+                        ))}
+                        {globalSearchMatches.materials.map((m) => (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onClick={() => {
+                              setActiveTab('materials');
+                              setGlobalSearch('');
+                            }}
+                            className="w-full text-left px-3 py-2 rounded-xl hover:bg-[#EFF6FF] flex items-center justify-between gap-2 text-xs"
+                          >
+                            <span className="font-semibold text-slate-800 truncate">{m.title}</span>
+                            <span className="text-[11px] text-amber-600 shrink-0">{m.category}</span>
+                          </button>
+                        ))}
+                        {globalSearchMatches.results.map((r) => (
+                          <button
+                            key={r.id}
+                            type="button"
+                            onClick={() => {
+                              setSearchResult(r.studentName);
+                              setActiveTab('results');
+                              setGlobalSearch('');
+                            }}
+                            className="w-full text-left px-3 py-2 rounded-xl hover:bg-[#EFF6FF] flex items-center justify-between gap-2 text-xs"
+                          >
+                            <span className="font-semibold text-slate-800 truncate">
+                              {r.studentName} ({r.className})
+                            </span>
+                            <span className="text-[11px] font-mono text-emerald-600 shrink-0">
+                              Nilai {r.score}
+                            </span>
+                          </button>
+                        ))}
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Right: Cloud Sync Button + User Profile + Logout */}
+            <div className="flex items-center gap-2.5 shrink-0">
+              {session.isCloudSynced ? (
+                <>
+                  <button
+                    type="button"
+                    disabled={syncingCloud}
+                    onClick={() => void (onInteractiveSync ? onInteractiveSync() : onForcePullCloud?.())}
+                    title="Klik untuk menyinkronkan database antara draf dan deploy sekarang"
+                    className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition-all cursor-pointer whitespace-nowrap disabled:cursor-wait ${
+                      syncingCloud
+                        ? 'bg-amber-50 text-amber-800 border-amber-300'
+                        : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200'
+                    }`}
+                  >
+                    {syncingCloud ? (
+                      <>
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin text-amber-600" />
+                        <span className="animate-pulse">Menyinkronkan...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Cloud className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline">Sinkron Cloud Aktif</span>
+                      </>
+                    )}
+                  </button>
+                  {isSuperAdmin && onForcePushCloud && (
+                    <button
+                      type="button"
+                      disabled={syncingCloud}
+                      onClick={() => void onForcePushCloud()}
+                      title="Unggah data lokal draf ke cloud agar sama dengan deploy"
+                      className="hidden md:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-[#EFF6FF] hover:bg-blue-100 text-[#2563EB] border border-blue-200 transition-colors whitespace-nowrap disabled:opacity-60"
+                    >
+                      <Upload className={`w-3.5 h-3.5 ${syncingCloud ? 'animate-bounce' : ''}`} />
+                      <span>Upload Lokal</span>
+                    </button>
+                  )}
+                </>
+              ) : (
+                onConnectCloudSync && (
+                  <button
+                    type="button"
+                    onClick={() => void onConnectCloudSync()}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 transition-colors whitespace-nowrap"
+                  >
+                    <CloudOff className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">Hubungkan Cloud</span>
+                  </button>
+                )
+              )}
+
+              <div className="hidden sm:flex items-center gap-2.5 pl-2 border-l border-slate-200">
+                <div className="w-8 h-8 rounded-full bg-[#2563EB] text-white font-bold text-xs flex items-center justify-center shrink-0">
+                  {session.fullName.slice(0, 2).toUpperCase()}
+                </div>
+                <div className="leading-tight">
+                  <p className="text-xs font-bold text-slate-900 max-w-[130px] truncate">
+                    {session.fullName}
+                  </p>
+                  <p className="text-[11px] text-slate-400">
+                    {session.role === 'superadmin' ? 'Super Admin' : 'Admin Guru'}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={onLogout}
+                title="Keluar dari dashboard"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white transition-colors whitespace-nowrap"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Keluar</span>
+              </button>
+            </div>
+          </div>
+
+          {syncingCloud && (
+            <div className="bg-[#EFF6FF] border-t border-blue-200/80 px-4 sm:px-6 lg:px-8 py-1.5 flex items-center gap-2 text-xs font-semibold text-[#1D4ED8]">
+              <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
+              <span>Sedang menyinkronkan data dengan database Cloud (Draf &amp; Deploy)...</span>
+            </div>
+          )}
+        </header>
+
+        <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6 space-y-6 max-w-[1440px] w-full mx-auto">
+          {!session.isCloudSynced && onConnectCloudSync && (
+            <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 no-print">
+              <p className="text-xs sm:text-sm text-amber-950">
+                <strong>Mode Lokal Saja:</strong> Perubahan yang dibuat saat ini belum otomatis terkirim ke versi deploy/perangkat lain. Hubungkan akun Google Admin untuk mengaktifkan sinkronisasi cloud.
+              </p>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void onConnectCloudSync()}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-bold"
+                >
+                  <Cloud className="w-4 h-4" />
+                  Hubungkan Google Cloud
+                </button>
+                <a
+                  href={typeof window !== 'undefined' ? window.location.href : '/'}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-amber-300 text-slate-800 hover:bg-amber-100 text-xs font-bold"
+                >
+                  Buka di Tab Baru
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              </div>
+            </div>
+          )}
+
+          {!isSuperAdmin && (
+            <div className="bg-[#EFF6FF] border border-blue-200/80 rounded-2xl px-4 py-3 text-xs sm:text-sm text-slate-700 no-print">
+              <strong>Hak Akses Admin Guru:</strong> Anda dapat <strong>menambah soal</strong> dan{' '}
+              <strong>menentukan paket soal yang boleh digunakan</strong> siswa. Penghapusan soal, paket, materi, serta data hasil hanya dimiliki oleh <strong>Super Admin</strong>.
+            </div>
+          )}
+
+          {/* TAB 0: RINGKASAN OVERVIEW */}
+          {activeTab === 'overview' && (
+            <DashboardOverview
+              session={session}
+              settings={settings}
+              packages={packages}
+              materials={materials}
+              results={results}
+              teachers={teachers}
+              now={now}
+              onNavigateTab={(tab) => setActiveTab(tab)}
+              onSelectPackage={(pkgId) => setSelectedPkgId(pkgId)}
+              onTogglePackageActive={handleTogglePackageActiveFromOverview}
+              onPreviewMaterial={onPreviewMaterial}
+            />
+          )}
 
         {/* TAB 1: PENGATURAN WAKTU UJIAN */}
         {activeTab === 'time' && (
@@ -1200,7 +1447,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   {(matType === 'pdf' || matType === 'image') && (
                     <label className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-[#FDF6E3] border border-[#1B4332]/20 text-xs font-semibold cursor-pointer hover:bg-[#E9F5DB]">
                       <Upload className="w-3.5 h-3.5" />
-                      Pilih File Lokal (Maks 3 MB)
+                      Pilih File Lokal (Maks 450 KB)
                       <input
                         type="file"
                         accept={matType === 'pdf' ? 'application/pdf' : 'image/*'}
@@ -2770,6 +3017,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
           </div>
         )}
+        </main>
       </div>
 
       {/* Live Student Question Modal Preview for Teachers */}
