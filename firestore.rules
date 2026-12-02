@@ -69,7 +69,7 @@ service cloud.firestore {
         data.category in ['Materi', 'Kisi-Kisi'] &&
         data.description is string && data.description.size() <= 1000 &&
         data.documentType in ['gdrive', 'pdf', 'image', 'html'] &&
-        (!('documentUrl' in data) || (data.documentUrl is string && data.documentUrl.size() <= 2000)) &&
+        (!('documentUrl' in data) || (data.documentUrl is string && data.documentUrl.size() <= 700000)) &&
         (!('htmlContent' in data) || (data.htmlContent is string && data.htmlContent.size() <= 150000)) &&
         data.chapters is list && data.chapters.size() <= 100 &&
         (data.chapters.size() == 0 || data.chapters[0] is map) &&
@@ -148,6 +148,16 @@ service cloud.firestore {
         data.createdAt is string && data.createdAt.size() >= 1 && data.createdAt.size() <= 64;
     }
 
+    function isValidTeacherAuth(data) {
+      return data.keys().hasAll(['authKey', 'teacherId', 'username', 'fullName', 'passwordHash']) &&
+        data.keys().hasOnly(['authKey', 'teacherId', 'username', 'fullName', 'passwordHash']) &&
+        isValidId(data.authKey) &&
+        isValidId(data.teacherId) &&
+        data.username is string && data.username.size() >= 1 && data.username.size() <= 80 &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 140 &&
+        data.passwordHash is string && data.passwordHash.size() >= 8 && data.passwordHash.size() <= 128;
+    }
+
     function isValidAuthorizedEmail(data) {
       return data.keys().hasAll(['email', 'teacherId', 'fullName', 'createdAt']) &&
         data.keys().hasOnly(['email', 'teacherId', 'fullName', 'createdAt']) &&
@@ -163,40 +173,50 @@ service cloud.firestore {
       allow list, write: if false;
     }
 
-    // Exam Packages
+    // Exam Packages: Super Admin has full access; Regular Admin can create, toggle active, and append questions (no delete)
     match /packages/{packageId} {
       allow get: if isValidId(packageId) && (isAdmin() || existing().active == true);
       allow list: if isAdmin() || resource.data.active == true;
-      allow create: if isAdmin() && isValidId(packageId) && isValidExamPackage(incoming()) && incoming().id == packageId;
-      allow update: if isAdmin() && isValidId(packageId) && isValidExamPackage(incoming()) &&
-        incoming().id == existing().id &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'code', 'description', 'active', 'questions']);
-      allow delete: if isAdmin() && isValidId(packageId);
+      allow create: if isVerifiedUser() && isValidId(packageId) && isValidExamPackage(incoming()) &&
+        incoming().id == packageId && isAdmin();
+      allow update: if isVerifiedUser() && isValidId(packageId) && isValidExamPackage(incoming()) &&
+        incoming().id == existing().id && (
+          (isSuperAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'code', 'description', 'active', 'questions'])) ||
+          (isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['active', 'questions']) &&
+            incoming().questions.size() >= existing().questions.size())
+        );
+      allow delete: if isSuperAdmin() && isValidId(packageId);
     }
 
-    // Study Materials & Kisi-Kisi
+    // Study Materials & Kisi-Kisi: Super Admin has full access; Regular Admin cannot delete materials or shrink chapters
     match /materials/{materialId} {
       allow get: if isValidId(materialId) && existing().category in ['Materi', 'Kisi-Kisi'];
       allow list: if isAdmin() || resource.data.category in ['Materi', 'Kisi-Kisi'];
-      allow create: if isAdmin() && isValidId(materialId) && isValidStudyMaterial(incoming()) && incoming().id == materialId;
-      allow update: if isAdmin() && isValidId(materialId) && isValidStudyMaterial(incoming()) &&
+      allow create: if isVerifiedUser() && isValidId(materialId) && isValidStudyMaterial(incoming()) &&
+        incoming().id == materialId && isAdmin();
+      allow update: if isVerifiedUser() && isValidId(materialId) && isValidStudyMaterial(incoming()) &&
         incoming().id == existing().id &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'description', 'documentType', 'documentUrl', 'htmlContent', 'chapters']);
-      allow delete: if isAdmin() && isValidId(materialId);
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'description', 'documentType', 'documentUrl', 'htmlContent', 'chapters']) && (
+          isSuperAdmin() ||
+          (isAdmin() && incoming().chapters.size() >= existing().chapters.size())
+        );
+      allow delete: if isSuperAdmin() && isValidId(materialId);
     }
 
     // App Config Docs
     match /appConfig/examSettings {
       allow get: if true;
       allow list: if false;
-      allow create, update: if isAdmin() && isValidExamSettings(incoming());
+      allow create, update: if isVerifiedUser() && isValidExamSettings(incoming()) && isAdmin();
       allow delete: if false;
     }
 
     match /appConfig/adminSettings {
-      allow get: if isAdmin();
+      allow get: if isSuperAdmin();
       allow list: if false;
-      allow create, update: if isAdmin() && isValidAdminSettings(incoming());
+      allow create, update: if isSuperAdmin() && isValidAdminSettings(incoming());
       allow delete: if false;
     }
 
@@ -207,19 +227,19 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Student Exam Results (students can submit results; only admins/teachers can read/edit/delete)
+    // Student Exam Results: students submit; admins read & update; ONLY Super Admin can delete
     match /results/{resultId} {
       allow create: if isValidId(resultId) && isValidStudentResult(incoming()) && incoming().id == resultId;
       allow get: if isAdmin() && isValidId(resultId);
       allow list: if isAdmin();
-      allow update: if isAdmin() && isValidId(resultId) && isValidStudentResult(incoming()) &&
+      allow update: if isVerifiedUser() && isValidId(resultId) && isValidStudentResult(incoming()) &&
         incoming().id == existing().id &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'studentName', 'className', 'absen', 'character', 'packageId', 'packageName',
           'score', 'correctCount', 'wrongCount', 'totalQuestions', 'durationSeconds',
           'status', 'completedAt', 'answers'
-        ]);
-      allow delete: if isAdmin() && isValidId(resultId);
+        ]) && isAdmin();
+      allow delete: if isSuperAdmin() && isValidId(resultId);
     }
 
     // Teacher Accounts (Super Admin only)
@@ -233,7 +253,18 @@ service cloud.firestore {
       allow delete: if isSuperAdmin() && isValidId(teacherId);
     }
 
-    // Authorized Google Emails for Teacher Cloud Admin
+    // Non-PII Teacher Local Credential Verification (exact-key get only, no list)
+    match /teacherAuth/{authKey} {
+      allow get: if isValidId(authKey);
+      allow list: if false;
+      allow create: if isSuperAdmin() && isValidId(authKey) && isValidTeacherAuth(incoming()) && incoming().authKey == authKey;
+      allow update: if isSuperAdmin() && isValidId(authKey) && isValidTeacherAuth(incoming()) &&
+        incoming().authKey == existing().authKey &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['username', 'fullName', 'passwordHash']);
+      allow delete: if isSuperAdmin() && isValidId(authKey);
+    }
+
+    // Authorized Google Emails for Teacher Cloud Admin (Super Admin only)
     match /authorizedEmails/{emailId} {
       allow get: if isVerifiedUser() && (isSuperAdmin() || request.auth.token.email.lower() == emailId);
       allow list: if isSuperAdmin();
@@ -241,7 +272,7 @@ service cloud.firestore {
       allow delete: if isSuperAdmin() && isValidEmail(emailId);
     }
 
-    // Admin UID documents (read-only self check; Super Admin managed)
+    // Admin UID documents (Super Admin managed)
     match /admins/{adminId} {
       allow get: if isVerifiedUser() && (isSuperAdmin() || request.auth.uid == adminId);
       allow list: if isSuperAdmin();

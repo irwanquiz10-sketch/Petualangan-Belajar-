@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Award,
   BookMarked,
@@ -30,6 +30,8 @@ import { auth, testConnection } from './firebase';
 import {
   clearResultsInCloud,
   ensureInitialCloudSeed,
+  forcePullCloudSnapshot,
+  forcePushLocalSnapshotToCloud,
   incrementDistCounterInCloud,
   saveExamSettingsToCloud,
   saveWebhookUrlToCloud,
@@ -94,7 +96,8 @@ export default function App() {
   const [viewMode, setViewMode] = useState<ViewMode>('landing');
   const [adminSession, setAdminSession] = useState<AdminSession | null>(null);
   const [cloudAdminSession, setCloudAdminSession] = useState<AdminSession | null>(null);
-  const [cloudInitialized, setCloudInitialized] = useState<boolean>(false);
+  const [syncingCloud, setSyncingCloud] = useState<boolean>(false);
+  const cloudInitializedRef = useRef<boolean>(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   // Modals
@@ -152,19 +155,22 @@ export default function App() {
           email: verified.email,
           isCloudSynced: true,
         };
-        setCloudAdminSession(sessionObj);
-        setAdminSession((prev) => (prev ? sessionObj : prev));
 
-        await ensureInitialCloudSeed(verified.role === 'superadmin', {
-          packages: loadPackages(),
-          materials: loadMaterials(),
-          settings: loadExamSettings(),
-          results: loadResults(),
-          teachers: loadTeachers(),
-          webhookUrl: loadWebhookUrl(),
-          distCounter: getDistributionCounter(),
-        });
-        setCloudInitialized(true);
+        try {
+          await ensureInitialCloudSeed(verified.role === 'superadmin', {
+            packages: loadPackages(),
+            materials: loadMaterials(),
+            settings: loadExamSettings(),
+            results: loadResults(),
+            teachers: loadTeachers(),
+            webhookUrl: loadWebhookUrl(),
+            distCounter: getDistributionCounter(),
+          });
+        } finally {
+          cloudInitializedRef.current = true;
+          setCloudAdminSession(sessionObj);
+          setAdminSession((prev) => (prev ? sessionObj : prev));
+        }
       } else {
         setCloudAdminSession(null);
       }
@@ -178,7 +184,7 @@ export default function App() {
     const isCloudAdmin = Boolean(cloudAdminSession);
     const unsubSettings = subscribeExamSettings((cloudSettings) => {
       if (cloudSettings) {
-        setCloudInitialized(true);
+        cloudInitializedRef.current = true;
         setSettings(cloudSettings);
         saveExamSettings(cloudSettings);
       }
@@ -187,13 +193,13 @@ export default function App() {
       setDistCounter(counter);
     });
     const unsubPackages = subscribePackages(isCloudAdmin, (cloudPkgs, isEmpty) => {
-      if (!isEmpty || cloudInitialized) {
+      if (!isEmpty || cloudInitializedRef.current) {
         setPackages(cloudPkgs);
         savePackages(cloudPkgs);
       }
     });
     const unsubMaterials = subscribeMaterials(isCloudAdmin, (cloudMats, isEmpty) => {
-      if (!isEmpty || cloudInitialized) {
+      if (!isEmpty || cloudInitializedRef.current) {
         setMaterials(cloudMats);
         saveMaterials(cloudMats);
       }
@@ -205,7 +211,7 @@ export default function App() {
       unsubPackages();
       unsubMaterials();
     };
-  }, [cloudAdminSession, cloudInitialized]);
+  }, [cloudAdminSession]);
 
   // Real-time Admin Firestore Sync (Results, Webhook, Teachers)
   useEffect(() => {
@@ -214,10 +220,13 @@ export default function App() {
       setResults(cloudResults);
       saveResults(cloudResults);
     });
-    const unsubAdminSet = subscribeAdminSettings((cloudWebhook) => {
-      setWebhookUrl(cloudWebhook);
-      saveWebhookUrl(cloudWebhook);
-    });
+    const unsubAdminSet =
+      cloudAdminSession.role === 'superadmin'
+        ? subscribeAdminSettings((cloudWebhook) => {
+            setWebhookUrl(cloudWebhook);
+            saveWebhookUrl(cloudWebhook);
+          })
+        : () => {};
     const unsubTeachers =
       cloudAdminSession.role === 'superadmin'
         ? subscribeTeachers((cloudTeachers) => {
@@ -236,76 +245,129 @@ export default function App() {
   const activePackages = useMemo(() => packages.filter((p) => p.active && p.questions.length > 0), [packages]);
   const gateOpenNow = useMemo(() => isWithinSchedule(settings, now), [settings, now]);
 
+  const runWithCloudSyncIndicator = useCallback(async (task: () => Promise<void>) => {
+    setSyncingCloud(true);
+    const minVisibleDelay = new Promise((resolve) => setTimeout(resolve, 650));
+    try {
+      await Promise.all([task(), minVisibleDelay]);
+    } finally {
+      setSyncingCloud(false);
+    }
+  }, []);
+
   const handleUpdateSettings = (next: ExamSettings) => {
     setSettings(next);
     saveExamSettings(next);
     if (cloudAdminSession) {
-      void saveExamSettingsToCloud(next).catch(() => {
+      void runWithCloudSyncIndicator(() => saveExamSettingsToCloud(next)).catch(() => {
         notify('error', 'Gagal Sinkron Cloud', 'Pengaturan gagal disimpan ke database cloud.');
       });
     }
   };
 
   const handleUpdatePackages = (next: ExamPackage[]) => {
+    const isSuper = adminSession?.role === 'superadmin';
+    if (!isSuper) {
+      const nextById = new Map(next.map((p) => [p.id, p]));
+      const removedPackage = packages.some((oldP) => !nextById.has(oldP.id));
+      const shrunkQuestions = packages.some((oldP) => {
+        const updated = nextById.get(oldP.id);
+        return updated && updated.questions.length < oldP.questions.length;
+      });
+      if (removedPackage || shrunkQuestions) {
+        notify('warning', 'Akses Dibatasi', 'Admin guru tidak dapat menghapus paket atau butir soal.');
+        return;
+      }
+    }
+
     const prev = packages;
     setPackages(next);
     savePackages(next);
     if (cloudAdminSession) {
-      void syncPackagesToCloud(prev, next).catch(() => {
+      void runWithCloudSyncIndicator(() => syncPackagesToCloud(prev, next)).catch(() => {
         notify('error', 'Gagal Sinkron Cloud', 'Perubahan paket soal gagal disinkronkan ke cloud.');
       });
     }
   };
 
   const handleUpdateMaterials = (next: StudyMaterial[]) => {
+    const isSuper = adminSession?.role === 'superadmin';
+    if (!isSuper) {
+      const nextIds = new Set(next.map((m) => m.id));
+      const removedMaterial = materials.some((m) => !nextIds.has(m.id));
+      const shrunkChapters = materials.some((oldM) => {
+        const updated = next.find((m) => m.id === oldM.id);
+        return updated && updated.chapters.length < oldM.chapters.length;
+      });
+      if (removedMaterial || shrunkChapters) {
+        notify('warning', 'Akses Dibatasi', 'Admin guru tidak dapat menghapus materi atau bab.');
+        return;
+      }
+    }
+
     const prev = materials;
     setMaterials(next);
     saveMaterials(next);
     if (cloudAdminSession) {
-      void syncMaterialsToCloud(prev, next).catch(() => {
+      void runWithCloudSyncIndicator(() => syncMaterialsToCloud(prev, next)).catch(() => {
         notify('error', 'Gagal Sinkron Cloud', 'Perubahan materi & kisi-kisi gagal disinkronkan.');
       });
     }
   };
 
   const handleUpdateTeachers = (next: TeacherAccount[]) => {
+    if (adminSession?.role !== 'superadmin') return;
     const prev = teachers;
     setTeachers(next);
     saveTeachers(next);
     if (cloudAdminSession?.role === 'superadmin') {
-      void syncTeachersToCloud(prev, next).catch(() => {
+      void runWithCloudSyncIndicator(() => syncTeachersToCloud(prev, next)).catch(() => {
         notify('error', 'Gagal Sinkron Cloud', 'Perubahan akun guru gagal disinkronkan.');
       });
     }
   };
 
   const handleUpdateWebhookUrl = (url: string) => {
+    if (adminSession?.role !== 'superadmin') return;
     setWebhookUrl(url);
     saveWebhookUrl(url);
-    if (cloudAdminSession) {
-      void saveWebhookUrlToCloud(url).catch(() => {
+    if (cloudAdminSession?.role === 'superadmin') {
+      void runWithCloudSyncIndicator(() => saveWebhookUrlToCloud(url)).catch(() => {
         notify('error', 'Gagal Sinkron Cloud', 'URL webhook gagal disimpan ke cloud.');
       });
     }
   };
 
   const handleUpdateResults = (next: StudentResult[]) => {
+    const isSuper = adminSession?.role === 'superadmin';
+    if (!isSuper) {
+      const nextIds = new Set(next.map((r) => r.id));
+      if (results.some((r) => !nextIds.has(r.id))) {
+        notify('warning', 'Akses Dibatasi', 'Admin guru tidak dapat menghapus data hasil siswa.');
+        return;
+      }
+    }
+
     const prev = results;
     setResults(next);
     saveResults(next);
     if (cloudAdminSession) {
-      void syncResultsToCloud(prev, next).catch(() => {
+      void runWithCloudSyncIndicator(() => syncResultsToCloud(prev, next)).catch(() => {
         notify('error', 'Gagal Sinkron Cloud', 'Pembaruan rekap siswa gagal disinkronkan.');
       });
     }
   };
 
   const handleClearResults = () => {
+    if (adminSession?.role !== 'superadmin') {
+      notify('warning', 'Akses Dibatasi', 'Hanya Super Admin yang dapat menghapus seluruh rekap.');
+      return;
+    }
     const prev = results;
     setResults([]);
     saveResults([]);
-    if (cloudAdminSession) {
-      void clearResultsInCloud(prev).catch(() => {
+    if (cloudAdminSession?.role === 'superadmin') {
+      void runWithCloudSyncIndicator(() => clearResultsInCloud(prev)).catch(() => {
         notify('error', 'Gagal Sinkron Cloud', 'Penghapusan seluruh rekap gagal disinkronkan.');
       });
     }
@@ -380,11 +442,155 @@ export default function App() {
         email: res.email,
         isCloudSynced: true,
       };
+      cloudInitializedRef.current = true;
       setCloudAdminSession(sessionObj);
       setAdminSession(sessionObj);
       notify('success', 'Cloud Sync Terhubung', `Masuk sebagai ${res.email || res.fullName}.`);
     } else {
       notify('error', 'Gagal Menghubungkan Cloud', res.message);
+    }
+  };
+
+  const handleForcePushLocalToCloud = async () => {
+    if (cloudAdminSession?.role !== 'superadmin') {
+      notify('warning', 'Akses Super Admin', 'Masuk dengan Google Super Admin untuk mengunggah paksa data lokal ke cloud.');
+      return;
+    }
+    setSyncingCloud(true);
+    const minDelay = new Promise((resolve) => setTimeout(resolve, 650));
+    try {
+      await Promise.all([
+        forcePushLocalSnapshotToCloud({
+          packages,
+          materials,
+          settings,
+          results,
+          teachers,
+          webhookUrl,
+          distCounter,
+        }),
+        minDelay,
+      ]);
+      notify(
+        'success',
+        'Sinkronisasi Draf → Cloud Selesai',
+        'Seluruh paket soal, materi, pengaturan, akun guru, dan rekap kini identik dengan versi deploy.'
+      );
+    } catch {
+      notify('error', 'Gagal Sinkronisasi', 'Tidak dapat mengunggah data lokal ke database cloud.');
+    } finally {
+      setSyncingCloud(false);
+    }
+  };
+
+  const handleForcePullFromCloud = async () => {
+    setSyncingCloud(true);
+    const minDelay = new Promise((resolve) => setTimeout(resolve, 650));
+    try {
+      const isCloudAdmin = Boolean(cloudAdminSession);
+      const isSuper = cloudAdminSession?.role === 'superadmin';
+      const [pulled] = await Promise.all([
+        forcePullCloudSnapshot(isCloudAdmin, isSuper),
+        minDelay,
+      ]);
+
+      if (pulled.packages) {
+        setPackages(pulled.packages);
+        savePackages(pulled.packages);
+      }
+      if (pulled.materials) {
+        setMaterials(pulled.materials);
+        saveMaterials(pulled.materials);
+      }
+      if (pulled.settings) {
+        setSettings(pulled.settings);
+        saveExamSettings(pulled.settings);
+      }
+      if (pulled.results) {
+        setResults(pulled.results);
+        saveResults(pulled.results);
+      }
+      if (pulled.teachers) {
+        setTeachers(pulled.teachers);
+        saveTeachers(pulled.teachers);
+      }
+      if (typeof pulled.webhookUrl === 'string') {
+        setWebhookUrl(pulled.webhookUrl);
+        saveWebhookUrl(pulled.webhookUrl);
+      }
+      const pkgCount = pulled.packages?.length ?? packages.length;
+      const matCount = pulled.materials?.length ?? materials.length;
+      const resCount = pulled.results?.length ?? results.length;
+      notify(
+        'success',
+        'Sinkronisasi Database Selesai',
+        `Data tersinkron: ${pkgCount} paket soal, ${matCount} materi, dan ${resCount} rekap siswa.`
+      );
+    } catch {
+      notify('error', 'Gagal Menarik Data', 'Periksa koneksi internet atau status login Google Anda.');
+    } finally {
+      setSyncingCloud(false);
+    }
+  };
+
+  const handleInteractiveCloudSync = async () => {
+    if (!cloudAdminSession) {
+      await handleConnectCloudSync();
+      return;
+    }
+    setSyncingCloud(true);
+    const minDelay = new Promise((resolve) => setTimeout(resolve, 650));
+    try {
+      const isSuper = cloudAdminSession.role === 'superadmin';
+      await ensureInitialCloudSeed(isSuper, {
+        packages,
+        materials,
+        settings,
+        results,
+        teachers,
+        webhookUrl,
+        distCounter,
+      });
+      const [pulled] = await Promise.all([
+        forcePullCloudSnapshot(true, isSuper),
+        minDelay,
+      ]);
+      if (pulled.packages) {
+        setPackages(pulled.packages);
+        savePackages(pulled.packages);
+      }
+      if (pulled.materials) {
+        setMaterials(pulled.materials);
+        saveMaterials(pulled.materials);
+      }
+      if (pulled.settings) {
+        setSettings(pulled.settings);
+        saveExamSettings(pulled.settings);
+      }
+      if (pulled.results) {
+        setResults(pulled.results);
+        saveResults(pulled.results);
+      }
+      if (pulled.teachers) {
+        setTeachers(pulled.teachers);
+        saveTeachers(pulled.teachers);
+      }
+      if (typeof pulled.webhookUrl === 'string') {
+        setWebhookUrl(pulled.webhookUrl);
+        saveWebhookUrl(pulled.webhookUrl);
+      }
+      const pkgCount = pulled.packages?.length ?? packages.length;
+      const matCount = pulled.materials?.length ?? materials.length;
+      const resCount = pulled.results?.length ?? results.length;
+      notify(
+        'success',
+        'Database Draf & Deploy Sinkron',
+        `Sinkronisasi selesai: ${pkgCount} paket soal, ${matCount} materi, dan ${resCount} rekap siswa.`
+      );
+    } catch {
+      notify('error', 'Gagal Sinkronisasi Database', 'Terjadi kendala saat menyambung ke server database cloud.');
+    } finally {
+      setSyncingCloud(false);
     }
   };
 
@@ -441,6 +647,10 @@ export default function App() {
           onUpdateWebhookUrl={handleUpdateWebhookUrl}
           onPreviewMaterial={(matId) => openMaterialViewer(matId, 'interactive')}
           onConnectCloudSync={handleConnectCloudSync}
+          onInteractiveSync={handleInteractiveCloudSync}
+          onForcePushCloud={handleForcePushLocalToCloud}
+          onForcePullCloud={handleForcePullFromCloud}
+          syncingCloud={syncingCloud}
           onLogout={() => {
             void signOutCloudAdmin();
             setCloudAdminSession(null);

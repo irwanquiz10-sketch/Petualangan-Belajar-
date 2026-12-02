@@ -59,7 +59,7 @@
         },
         "documentUrl": {
           "type": "string",
-          "maxLength": 2000
+          "maxLength": 700000
         },
         "htmlContent": {
           "type": "string",
@@ -186,6 +186,27 @@
       },
       "required": ["id", "username", "fullName", "school", "passwordHash", "createdAt"]
     },
+    "TeacherAuth": {
+      "title": "TeacherAuth",
+      "description": "Kredensial non-PII untuk verifikasi login akun guru lintas perangkat.",
+      "type": "object",
+      "properties": {
+        "authKey": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "teacherId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": { "type": "string", "maxLength": 80 },
+        "fullName": { "type": "string", "maxLength": 140 },
+        "passwordHash": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["authKey", "teacherId", "username", "fullName", "passwordHash"]
+    },
     "AuthorizedEmail": {
       "title": "AuthorizedEmail",
       "description": "Daftar email Google guru yang diizinkan mengelola database cloud.",
@@ -237,6 +258,10 @@
     "/teachers/{teacherId}": {
       "schema": { "$ref": "#/entities/TeacherAccount" },
       "description": "Koleksi akun guru mitra yang dikelola Super Admin."
+    },
+    "/teacherAuth/{authKey}": {
+      "schema": { "$ref": "#/entities/TeacherAuth" },
+      "description": "Peta lookup kredensial akun guru non-PII untuk login lintas draf dan deploy."
     },
     "/authorizedEmails/{emailId}": {
       "schema": { "$ref": "#/entities/AuthorizedEmail" },

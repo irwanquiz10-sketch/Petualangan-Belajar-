@@ -1,8 +1,7 @@
-import React, { useState } from 'react';
-import { Cloud, Lock, LogIn, ShieldCheck, X } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { Cloud, ExternalLink, Lock, LogIn, ShieldCheck, X } from 'lucide-react';
 import { AdminSession, TeacherAccount } from '../types/nusaquest';
-import { signInWithGoogleAdmin } from '../utils/cloudSync';
-import { verifyAdminCredentials } from '../utils/storage';
+import { signInWithGoogleAdmin, verifyAdminCredentialsWithCloud } from '../utils/cloudSync';
 
 interface AdminLoginModalProps {
   isOpen: boolean;
@@ -22,11 +21,24 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [googleErrorCode, setGoogleErrorCode] = useState<string | undefined>(undefined);
+
+  const isInIframe = useMemo(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return window.self !== window.top;
+    } catch {
+      return true;
+    }
+  }, []);
+
+  const currentUrl = typeof window !== 'undefined' ? window.location.href : '/';
 
   if (!isOpen) return null;
 
   const handleGoogleLogin = async () => {
     setErrorMsg('');
+    setGoogleErrorCode(undefined);
     setGoogleLoading(true);
     try {
       const res = await signInWithGoogleAdmin();
@@ -40,6 +52,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
         });
       } else {
         setErrorMsg(res.message);
+        setGoogleErrorCode(res.code);
       }
     } finally {
       setGoogleLoading(false);
@@ -49,6 +62,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
+    setGoogleErrorCode(undefined);
     if (!username.trim() || !password) {
       setErrorMsg('Masukkan username dan kata sandi.');
       return;
@@ -56,7 +70,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
 
     setLoading(true);
     try {
-      const res = await verifyAdminCredentials(username, password, teachers);
+      const res = await verifyAdminCredentialsWithCloud(username, password, teachers);
       if (res.ok) {
         setUsername('');
         setPassword('');
@@ -67,12 +81,17 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
           isCloudSynced: false,
         });
       } else {
-        setErrorMsg('Username atau kata sandi tidak sesuai.');
+        setErrorMsg(
+          'Username atau kata sandi tidak sesuai. Pastikan Super Admin sudah menyimpan akun guru dengan Sinkron Cloud aktif.'
+        );
       }
     } finally {
       setLoading(false);
     }
   };
+
+  const showNewTabHelper =
+    Boolean(googleErrorCode && googleErrorCode !== 'auth/email-not-authorized') || isInIframe;
 
   return (
     <div
@@ -81,7 +100,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
       aria-modal="true"
       aria-labelledby="admin-login-title"
     >
-      <div className="bg-[#FDF6E3] border border-[#1B4332]/20 rounded-2xl max-w-md w-full p-6 sm:p-8 shadow-2xl relative space-y-5">
+      <div className="bg-[#FDF6E3] border border-[#1B4332]/20 rounded-2xl max-w-md w-full p-6 sm:p-8 shadow-2xl relative space-y-5 max-h-[92vh] overflow-y-auto">
         <button
           type="button"
           onClick={onClose}
@@ -116,12 +135,27 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
             <Cloud className="w-4 h-4" />
             {googleLoading ? 'Menghubungkan Google...' : 'Masuk dengan Google (Sync Cloud)'}
           </button>
+
+          {showNewTabHelper && (
+            <div className="pt-1 flex items-center justify-between gap-2 text-[11px] text-[#1B4332]/75">
+              <span>Jika pop-up Google terblokir pratinjau:</span>
+              <a
+                href={currentUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 font-bold text-[#D97706] hover:underline shrink-0"
+              >
+                Buka di Tab Baru
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            </div>
+          )}
         </div>
 
         <div className="relative flex items-center justify-center">
           <div className="border-t border-[#1B4332]/15 w-full" />
           <span className="bg-[#FDF6E3] px-3 text-[11px] font-semibold text-[#1B4332]/60 whitespace-nowrap">
-            atau akun lokal
+            atau akun lokal / akun guru
           </span>
           <div className="border-t border-[#1B4332]/15 w-full" />
         </div>
@@ -161,9 +195,20 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
           </div>
 
           {errorMsg && (
-            <p className="text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2.5">
-              {errorMsg}
-            </p>
+            <div className="text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2.5 space-y-1.5">
+              <p>{errorMsg}</p>
+              {googleErrorCode && googleErrorCode !== 'auth/email-not-authorized' && (
+                <a
+                  href={currentUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 font-bold text-red-800 underline"
+                >
+                  Buka Halaman Penuh di Tab Baru lalu Login Google
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              )}
+            </div>
           )}
 
           <button

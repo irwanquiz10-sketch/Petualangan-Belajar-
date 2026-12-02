@@ -7,6 +7,7 @@ import {
   Cloud,
   CloudOff,
   Download,
+  ExternalLink,
   Eye,
   FileSpreadsheet,
   FileText,
@@ -17,6 +18,7 @@ import {
   Pencil,
   Plus,
   Printer,
+  RefreshCw,
   Send,
   Shield,
   Trash2,
@@ -74,6 +76,10 @@ interface AdminDashboardProps {
   onUpdateWebhookUrl: (url: string) => void;
   onPreviewMaterial: (materialId: string) => void;
   onConnectCloudSync?: () => Promise<void>;
+  onInteractiveSync?: () => Promise<void>;
+  onForcePushCloud?: () => Promise<void>;
+  onForcePullCloud?: () => Promise<void>;
+  syncingCloud?: boolean;
   onLogout: () => void;
   onBackHome: () => void;
   onNotify: (type: 'success' | 'error' | 'warning' | 'info', title: string, message?: string) => void;
@@ -98,10 +104,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   onUpdateWebhookUrl,
   onPreviewMaterial,
   onConnectCloudSync,
+  onInteractiveSync,
+  onForcePushCloud,
+  onForcePullCloud,
+  syncingCloud = false,
   onLogout,
   onBackHome,
   onNotify,
 }) => {
+  const isSuperAdmin = session.role === 'superadmin';
   const [activeTab, setActiveTab] = useState<DashboardTab>('time');
   const [now, setNow] = useState<Date>(() => new Date());
 
@@ -212,8 +223,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const handleFileUploadMaterial = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 3 * 1024 * 1024) {
-      onNotify('error', 'Ukuran Berkas Terlalu Besar', 'Maksimal ukuran file PDF/gambar adalah 3 MB.');
+    if (file.size > 450 * 1024) {
+      onNotify(
+        'error',
+        'Ukuran Berkas Terlalu Besar',
+        'Untuk sinkronisasi cloud, maksimal file PDF/gambar langsung adalah 450 KB. Gunakan tautan Google Drive untuk file besar.'
+      );
       return;
     }
     const reader = new FileReader();
@@ -504,6 +519,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
 
   const handleDeletePackage = (pkgId: string) => {
+    if (!isSuperAdmin) {
+      onNotify('warning', 'Akses Dibatasi', 'Hanya Super Admin yang dapat menghapus paket soal.');
+      return;
+    }
     const target = packages.find((p) => p.id === pkgId);
     const remaining = packages.filter((p) => p.id !== pkgId);
     onUpdatePackages(remaining);
@@ -792,10 +811,53 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
           <div className="flex flex-wrap items-center gap-2.5">
             {session.isCloudSynced ? (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-500/20 text-emerald-200 border border-emerald-400/30">
-                <Cloud className="w-3.5 h-3.5" />
-                Database Cloud Aktif
-              </span>
+              <>
+                <button
+                  type="button"
+                  disabled={syncingCloud}
+                  onClick={() => void (onInteractiveSync ? onInteractiveSync() : onForcePullCloud?.())}
+                  title="Klik untuk menyinkronkan database antara draf dan deploy sekarang"
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer disabled:cursor-wait ${
+                    syncingCloud
+                      ? 'bg-amber-400/25 text-amber-100 border-amber-300/60 shadow-sm'
+                      : 'bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-100 border-emerald-400/40'
+                  }`}
+                >
+                  {syncingCloud ? (
+                    <>
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin text-[#FDE68A]" />
+                      <span className="animate-pulse">Menyinkronkan Database...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Cloud className="w-3.5 h-3.5" />
+                      <span>Sinkron Cloud Aktif (Draf &amp; Deploy)</span>
+                    </>
+                  )}
+                </button>
+                {onForcePullCloud && (
+                  <button
+                    type="button"
+                    disabled={syncingCloud}
+                    onClick={() => void onForcePullCloud()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-white/10 hover:bg-white/20 text-[#FDF6E3] border border-white/15 transition-colors disabled:opacity-60"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${syncingCloud ? 'animate-spin' : ''}`} />
+                    {syncingCloud ? 'Menarik...' : 'Tarik dari Cloud'}
+                  </button>
+                )}
+                {isSuperAdmin && onForcePushCloud && (
+                  <button
+                    type="button"
+                    disabled={syncingCloud}
+                    onClick={() => void onForcePushCloud()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-400/20 hover:bg-emerald-400/30 text-emerald-100 border border-emerald-300/40 transition-colors disabled:opacity-60"
+                  >
+                    <Upload className={`w-3.5 h-3.5 ${syncingCloud ? 'animate-bounce' : ''}`} />
+                    {syncingCloud ? 'Mengunggah...' : 'Upload Lokal → Cloud'}
+                  </button>
+                )}
+              </>
             ) : (
               onConnectCloudSync && (
                 <button
@@ -826,22 +888,50 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </button>
           </div>
         </div>
+
+        {syncingCloud && (
+          <div className="bg-[#2D6A4F]/60 border-t border-emerald-400/30">
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 py-1.5 flex items-center gap-2 text-xs font-semibold text-[#FDE68A]">
+              <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
+              <span>Sedang menyinkronkan data dengan database Cloud (Draf &amp; Deploy)...</span>
+            </div>
+          </div>
+        )}
       </header>
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
         {!session.isCloudSynced && onConnectCloudSync && (
           <div className="bg-amber-50 border border-amber-300 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3 no-print">
             <p className="text-xs sm:text-sm text-amber-950">
-              Anda masuk dengan akun lokal. Hubungkan akun Google Admin agar semua perubahan dan rekap nilai tersinkron otomatis antara versi draf dan versi deploy.
+              <strong>Mode Lokal Saja:</strong> Perubahan yang dibuat saat ini belum otomatis terkirim ke versi deploy/perangkat lain. Hubungkan akun Google Admin untuk mengaktifkan sinkronisasi cloud.
             </p>
-            <button
-              type="button"
-              onClick={() => void onConnectCloudSync()}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1B4332] hover:bg-[#143326] text-[#FDF6E3] text-xs font-bold shrink-0"
-            >
-              <Cloud className="w-4 h-4" />
-              Hubungkan Google Cloud
-            </button>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => void onConnectCloudSync()}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1B4332] hover:bg-[#143326] text-[#FDF6E3] text-xs font-bold"
+              >
+                <Cloud className="w-4 h-4" />
+                Hubungkan Google Cloud
+              </button>
+              <a
+                href={typeof window !== 'undefined' ? window.location.href : '/'}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-amber-400 text-[#1B4332] hover:bg-amber-100 text-xs font-bold"
+              >
+                Buka di Tab Baru
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            </div>
+          </div>
+        )}
+        {!isSuperAdmin && (
+          <div className="bg-[#E9F5DB] border border-[#2D6A4F]/30 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-2 no-print">
+            <p className="text-xs sm:text-sm text-[#1B4332]">
+              <strong>Hak Akses Admin Guru:</strong> Anda dapat <strong>menambah soal</strong> dan{' '}
+              <strong>menentukan paket soal yang boleh digunakan</strong> siswa. Penghapusan soal, paket, materi, serta data hasil hanya dimiliki oleh <strong>Super Admin</strong>.
+            </p>
           </div>
         )}
         {/* Tab Strip */}
@@ -1139,16 +1229,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-[11px] font-bold text-[#D97706]">Bab #{idx + 1}</span>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setMatChapters((prev) => prev.filter((item) => item.id !== ch.id))
-                            }
-                            aria-label={`Hapus bab ${ch.title}`}
-                            className="p-1 rounded text-red-700 hover:bg-red-100"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          {isSuperAdmin && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setMatChapters((prev) => prev.filter((item) => item.id !== ch.id))
+                              }
+                              aria-label={`Hapus bab ${ch.title}`}
+                              className="p-1 rounded text-red-700 hover:bg-red-100"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
                         <input
                           type="text"
@@ -1304,38 +1396,39 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         Pratinjau
                       </button>
 
-                      {confirmDeleteMatId === mat.id ? (
-                        <div className="flex items-center gap-1">
+                      {isSuperAdmin &&
+                        (confirmDeleteMatId === mat.id ? (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onUpdateMaterials(materials.filter((m) => m.id !== mat.id));
+                                if (editingMatId === mat.id) resetMaterialForm();
+                                setConfirmDeleteMatId(null);
+                                onNotify('info', 'Materi Dihapus', mat.title);
+                              }}
+                              className="px-2.5 py-2 rounded-xl text-xs font-bold bg-red-600 text-white"
+                            >
+                              Ya, Hapus
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteMatId(null)}
+                              className="px-2.5 py-2 rounded-xl text-xs font-semibold bg-gray-100 text-gray-700"
+                            >
+                              Batal
+                            </button>
+                          </div>
+                        ) : (
                           <button
                             type="button"
-                            onClick={() => {
-                              onUpdateMaterials(materials.filter((m) => m.id !== mat.id));
-                              if (editingMatId === mat.id) resetMaterialForm();
-                              setConfirmDeleteMatId(null);
-                              onNotify('info', 'Materi Dihapus', mat.title);
-                            }}
-                            className="px-2.5 py-2 rounded-xl text-xs font-bold bg-red-600 text-white"
+                            onClick={() => setConfirmDeleteMatId(mat.id)}
+                            aria-label={`Hapus ${mat.title}`}
+                            className="p-2 rounded-xl text-red-700 bg-red-50 hover:bg-red-100"
                           >
-                            Ya, Hapus
+                            <Trash2 className="w-4 h-4" />
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteMatId(null)}
-                            className="px-2.5 py-2 rounded-xl text-xs font-semibold bg-gray-100 text-gray-700"
-                          >
-                            Batal
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteMatId(mat.id)}
-                          aria-label={`Hapus ${mat.title}`}
-                          className="p-2 rounded-xl text-red-700 bg-red-50 hover:bg-red-100"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      )}
+                        ))}
                     </div>
                   </div>
                 );
@@ -1401,8 +1494,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <div className="bg-white rounded-2xl border border-[#1B4332]/15 p-5 space-y-3.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="font-display text-lg font-bold">Daftar Paket Soal</h3>
-                    <span className="text-xs font-semibold text-[#1B4332]/65">
-                      {packages.length} Paket
+                    <span className="text-xs font-semibold text-emerald-700">
+                      {packages.filter((p) => p.active).length}/{packages.length} Boleh Digunakan
                     </span>
                   </div>
 
@@ -1453,21 +1546,28 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               <span className="text-xs font-bold">{pkg.code}</span>
                               <button
                                 type="button"
+                                title="Klik untuk menentukan apakah paket ini boleh digunakan siswa"
                                 onClick={(e) => {
                                   e.stopPropagation();
+                                  const nextActive = !pkg.active;
                                   onUpdatePackages(
                                     packages.map((p) =>
-                                      p.id === pkg.id ? { ...p, active: !p.active } : p
+                                      p.id === pkg.id ? { ...p, active: nextActive } : p
                                     )
                                   );
+                                  onNotify(
+                                    'info',
+                                    nextActive ? 'Paket Diaktifkan' : 'Paket Dinonaktifkan',
+                                    `${pkg.code} ${nextActive ? 'sekarang boleh digunakan siswa.' : 'disembunyikan dari siswa.'}`
+                                  );
                                 }}
-                                className={`px-2 py-0.5 rounded text-[11px] font-bold ${
+                                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors ${
                                   pkg.active
-                                    ? 'bg-emerald-500 text-white'
-                                    : 'bg-gray-300 text-gray-700'
+                                    ? 'bg-emerald-500 hover:bg-emerald-600 text-white'
+                                    : 'bg-gray-300 hover:bg-gray-400 text-gray-800'
                                 }`}
                               >
-                                {pkg.active ? 'Aktif' : 'Nonaktif'}
+                                {pkg.active ? '✓ Boleh Digunakan' : 'Nonaktif'}
                               </button>
                             </div>
 
@@ -1523,38 +1623,39 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 />
                               </label>
 
-                              {confirmDeletePkgId === pkg.id ? (
-                                <div className="flex items-center gap-1 ml-auto">
+                              {isSuperAdmin &&
+                                (confirmDeletePkgId === pkg.id ? (
+                                  <div className="flex items-center gap-1 ml-auto">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeletePackage(pkg.id)}
+                                      className="px-2 py-1 rounded-lg text-[11px] font-bold bg-red-600 hover:bg-red-700 text-white"
+                                    >
+                                      Ya, Hapus
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeletePkgId(null)}
+                                      className="px-2 py-1 rounded-lg text-[11px] font-semibold bg-gray-200 text-gray-800"
+                                    >
+                                      Batal
+                                    </button>
+                                  </div>
+                                ) : (
                                   <button
                                     type="button"
-                                    onClick={() => handleDeletePackage(pkg.id)}
-                                    className="px-2 py-1 rounded-lg text-[11px] font-bold bg-red-600 hover:bg-red-700 text-white"
+                                    onClick={() => setConfirmDeletePkgId(pkg.id)}
+                                    title={`Hapus ${pkg.code}`}
+                                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold ml-auto transition-colors ${
+                                      isSel
+                                        ? 'bg-red-500/80 hover:bg-red-500 text-white'
+                                        : 'bg-red-50 hover:bg-red-100 text-red-700'
+                                    }`}
                                   >
-                                    Ya, Hapus
+                                    <Trash2 className="w-3 h-3" />
+                                    Hapus
                                   </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setConfirmDeletePkgId(null)}
-                                    className="px-2 py-1 rounded-lg text-[11px] font-semibold bg-gray-200 text-gray-800"
-                                  >
-                                    Batal
-                                  </button>
-                                </div>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmDeletePkgId(pkg.id)}
-                                  title={`Hapus ${pkg.code}`}
-                                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold ml-auto transition-colors ${
-                                    isSel
-                                      ? 'bg-red-500/80 hover:bg-red-500 text-white'
-                                      : 'bg-red-50 hover:bg-red-100 text-red-700'
-                                  }`}
-                                >
-                                  <Trash2 className="w-3 h-3" />
-                                  Hapus
-                                </button>
-                              )}
+                                ))}
                             </div>
                           </div>
                         );
@@ -1879,26 +1980,28 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                     <Eye className="w-3.5 h-3.5" />
                                     Uji Pratinjau
                                   </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      onUpdatePackages(
-                                        packages.map((p) =>
-                                          p.id === selectedPkg.id
-                                            ? {
-                                                ...p,
-                                                questions: p.questions.filter((item) => item.id !== q.id),
-                                              }
-                                            : p
-                                        )
-                                      );
-                                      onNotify('info', 'Butir Soal Dihapus');
-                                    }}
-                                    aria-label="Hapus butir soal"
-                                    className="p-1.5 rounded-lg text-red-700 hover:bg-red-100"
-                                  >
-                                    <Trash2 className="w-4 h-4" />
-                                  </button>
+                                  {isSuperAdmin && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        onUpdatePackages(
+                                          packages.map((p) =>
+                                            p.id === selectedPkg.id
+                                              ? {
+                                                  ...p,
+                                                  questions: p.questions.filter((item) => item.id !== q.id),
+                                                }
+                                              : p
+                                          )
+                                        );
+                                        onNotify('info', 'Butir Soal Dihapus');
+                                      }}
+                                      aria-label="Hapus butir soal"
+                                      className="p-1.5 rounded-lg text-red-700 hover:bg-red-100"
+                                    >
+                                      <Trash2 className="w-4 h-4" />
+                                    </button>
+                                  )}
                                 </div>
                               </div>
 
@@ -2120,37 +2223,38 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     </button>
                   )}
 
-                  {confirmDeleteSelected ? (
-                    <div className="flex items-center gap-1.5">
+                  {isSuperAdmin &&
+                    (confirmDeleteSelected ? (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onUpdateResults(results.filter((r) => !selectedResultIds.includes(r.id)));
+                            setSelectedResultIds([]);
+                            setConfirmDeleteSelected(false);
+                            onNotify('info', 'Data Terpilih Dihapus');
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-red-600 text-white text-xs font-bold"
+                        >
+                          Ya, Hapus ({selectedResultIds.length})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteSelected(false)}
+                          className="px-3 py-1.5 rounded-lg bg-white border border-gray-300 text-gray-700 text-xs font-semibold"
+                        >
+                          Batal
+                        </button>
+                      </div>
+                    ) : (
                       <button
                         type="button"
-                        onClick={() => {
-                          onUpdateResults(results.filter((r) => !selectedResultIds.includes(r.id)));
-                          setSelectedResultIds([]);
-                          setConfirmDeleteSelected(false);
-                          onNotify('info', 'Data Terpilih Dihapus');
-                        }}
-                        className="px-3 py-1.5 rounded-lg bg-red-600 text-white text-xs font-bold"
+                        onClick={() => setConfirmDeleteSelected(true)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-50 text-red-700 hover:bg-red-100 text-xs font-bold"
                       >
-                        Ya, Hapus ({selectedResultIds.length})
+                        <Trash2 className="w-3.5 h-3.5" /> Hapus Terpilih
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteSelected(false)}
-                        className="px-3 py-1.5 rounded-lg bg-white border border-gray-300 text-gray-700 text-xs font-semibold"
-                      >
-                        Batal
-                      </button>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => setConfirmDeleteSelected(true)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-50 text-red-700 hover:bg-red-100 text-xs font-bold"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" /> Hapus Terpilih
-                    </button>
-                  )}
+                    ))}
 
                   <button
                     type="button"
@@ -2393,39 +2497,40 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 Edit
                               </button>
 
-                              {confirmDeleteResultId === r.id ? (
-                                <div className="inline-flex items-center gap-1">
+                              {isSuperAdmin &&
+                                (confirmDeleteResultId === r.id ? (
+                                  <div className="inline-flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        onUpdateResults(results.filter((item) => item.id !== r.id));
+                                        setSelectedResultIds((prev) => prev.filter((id) => id !== r.id));
+                                        if (editingResultId === r.id) setEditingResultId(null);
+                                        setConfirmDeleteResultId(null);
+                                        onNotify('info', 'Data Siswa Dihapus', r.studentName);
+                                      }}
+                                      className="px-2 py-1.5 rounded-lg bg-red-600 text-white text-xs font-bold"
+                                    >
+                                      Ya
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteResultId(null)}
+                                      className="px-2 py-1.5 rounded-lg bg-gray-100 text-gray-700 text-xs font-semibold"
+                                    >
+                                      Batal
+                                    </button>
+                                  </div>
+                                ) : (
                                   <button
                                     type="button"
-                                    onClick={() => {
-                                      onUpdateResults(results.filter((item) => item.id !== r.id));
-                                      setSelectedResultIds((prev) => prev.filter((id) => id !== r.id));
-                                      if (editingResultId === r.id) setEditingResultId(null);
-                                      setConfirmDeleteResultId(null);
-                                      onNotify('info', 'Data Siswa Dihapus', r.studentName);
-                                    }}
-                                    className="px-2 py-1.5 rounded-lg bg-red-600 text-white text-xs font-bold"
+                                    onClick={() => setConfirmDeleteResultId(r.id)}
+                                    aria-label={`Hapus hasil ${r.studentName}`}
+                                    className="p-1.5 rounded-lg text-red-700 bg-red-50 hover:bg-red-100"
                                   >
-                                    Ya
+                                    <Trash2 className="w-3.5 h-3.5" />
                                   </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setConfirmDeleteResultId(null)}
-                                    className="px-2 py-1.5 rounded-lg bg-gray-100 text-gray-700 text-xs font-semibold"
-                                  >
-                                    Batal
-                                  </button>
-                                </div>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmDeleteResultId(r.id)}
-                                  aria-label={`Hapus hasil ${r.studentName}`}
-                                  className="p-1.5 rounded-lg text-red-700 bg-red-50 hover:bg-red-100"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              )}
+                                ))}
                             </div>
                           </td>
                         </tr>
